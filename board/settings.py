@@ -20,5 +20,5 @@ moisture_target_c = 50
 # Enviro runs warm on USB power; this much is taken off the temperature (°C)
 usb_power_temperature_offset = 4.5
 
-# how often to look for a new release, in hours
+# how often to look for a new release, in hours (1-24)
 ota_check_hours = 1
