@@ -11,7 +11,9 @@ broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
 trial = ["ok"]
-next_sleep = [None]     # what app.py asked enviro.sleep() for
+next_sleep = [None]
+probe_ms = [50.0]       # fake probe period (20 = dry .. 80 = wet with the test calibration)
+pumped = []     # what app.py asked enviro.sleep() for
 
 
 def fake_modules():
@@ -35,6 +37,10 @@ def fake_modules():
         def publish(self, topic, msg, retain=False, qos=0):
             published.append((topic, json.loads(msg), retain))
         def disconnect(self): pass
+        def set_callback(self, f): self.cb = f
+        def subscribe(self, t): pass
+        def wait_msg(self): raise OSError("timeout")
+        sock = types.SimpleNamespace(settimeout=lambda s: None)
     mqtt = types.ModuleType("enviro.mqttsimple"); mqtt.MQTTClient = Client
 
     enviro = types.ModuleType("enviro")
@@ -64,6 +70,12 @@ def fake_modules():
     enviro.pulse_activity_led = lambda *a: None
     enviro.stop_activity_led = lambda: None
     m["enviro"], m["enviro.helpers"], m["enviro.mqttsimple"] = enviro, helpers, mqtt
+    grow = types.ModuleType("enviro.boards.grow")
+    grow.read_probe = lambda i: (probe_ms[0], 10)
+    def run_pump(i, secs): pumped.append((i, secs))
+    grow.run_pump = run_pump
+    boards = types.ModuleType("enviro.boards"); boards.grow = grow
+    m["enviro.boards"], m["enviro.boards.grow"] = boards, grow
 
     ota = types.ModuleType("ota")
     ota.awake_limit_s = 180
@@ -82,6 +94,11 @@ def fake_modules():
         def active(self, v=None): pass
     net.WLAN, net.STA_IF = W, 0
     m["network"] = net
+    m["machine"] = types.SimpleNamespace(RTC=lambda: types.SimpleNamespace(
+        datetime=lambda: (2026, 12, 16, 2, clock[0] // 60 % 24, clock[0] % 60, 0, 0)))
+    enviro.vbus_present = False
+    enviro.last_wake_end = "asleep"
+    enviro.set_stage = lambda s: None
     return m
 
 
@@ -199,6 +216,26 @@ def main():
     humidity[0] = 60
     for _ in range(30):
         wake()
+    published.clear()
+
+    # 8. watering: off by default (nothing read), then on with one plant
+    import settings
+    assert not pumped
+    saved = {k: getattr(settings, k) for k in ("water_auto", "channels", "cal", "refill_id")}
+    settings.water_auto, settings.channels, settings.refill_id = True, {"A": "pothos-1"}, 1
+    settings.cal = {"A": {"dry_ms": 20.0, "wet_ms": 80.0, "ml_per_s": 2.0, "prime_s": 3.0, "volts": 4.4}}
+    probe_ms[0] = 36.0  # ~27 %: dry
+    clock[0] = (clock[0] // 1440 + 1) * 1440 + 8 * 60  # next day 08:00 UTC (December: GMT)
+    published.clear()
+    for _ in range(30):
+        wake()
+        if len(pumped) == 2:
+            probe_ms[0] = 50.0  # the water arrived: wetter at the flow check
+    assert len(pumped) == 2, pumped  # two pulses, split
+    wev = [p[1]["action"] for p in published if p[0].endswith("/water")]
+    assert wev.count("dose") == 2 and "cycle_done" in wev and "refill" in wev, wev
+    for k, v in saved.items():
+        setattr(settings, k, v)
     published.clear()
 
     # 5. on trial: online every wake, proven after the first

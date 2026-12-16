@@ -111,7 +111,7 @@ def on_trial():
     return False
 
 
-def send(payload, events):
+def send(payload, events, water_events=()):
   """One Wi-Fi + MQTT session for everything. True if it all went."""
   import config, ota
   from enviro.mqttsimple import MQTTClient
@@ -133,6 +133,25 @@ def send(payload, events):
         "event": name, "trigger": trigger, "timestamp": when,
         "temperature": r.get("temperature"), "humidity": r.get("humidity"),
         "dew_point": r.get("dew_point"), "spread": r.get("spread")}))
+    for e in water_events:
+      client.publish(topic + "/water", ujson.dumps(e))
+    # commands (e.g. {"refill_id": n} from HA's "bottle refilled" button) are
+    # retained on .../cmd: pick up the latest each time we're online
+    try:
+      import watering
+      got = []
+      client.set_callback(lambda t, m: got.append(m))
+      client.subscribe(topic + "/cmd")
+      client.sock.settimeout(2)
+      try:
+        client.wait_msg()
+      except OSError:
+        pass  # nothing retained
+      client.sock.settimeout(15)
+      for m in got:
+        watering.note_command(m)
+    except Exception as e:
+      enviro.logging.error(f"! command check failed: {e}")
     for rows in batches():
       ota.set_deadline(120)  # per batch, so a long backlog can't trip the watchdog
       client.publish(topic + "/history", ujson.dumps({
@@ -186,6 +205,20 @@ try:
   reading["spread"] = None if spread is None else round(spread, 2)
   reading["event"] = shower.event_name(st)
 
+  # watering (water.py decides; may run one pump pulse now)
+  water_events, water_wake = [], None
+  try:
+    import watering
+    water_events, water_wake = watering.run(reading, minute, now)
+  except Exception as e:
+    import sys, io
+    buf = io.StringIO()
+    sys.print_exception(e, buf)
+    enviro.logging.error("! watering failed: " + buf.getvalue())
+    if st.get("water_crash_day") != minute // 1440:  # report once a day, not every wake
+      st["water_crash_day"] = minute // 1440
+      water_events = [{"timestamp": now, "channel": None, "action": "alert", "reason": "watering crashed: %s" % e}]
+
   # fast mode: humidity jumped, air near its dew point, or an event is on
   rise = prev is not None and 0 < minute - prev[0] <= 2 * setting("reading_frequency", 5) \
     and reading.get("humidity") is not None and prev[1] is not None \
@@ -223,7 +256,10 @@ try:
   last_ev = st.get("last_event_upload")
   retry_ok = last_ev is None or minute - last_ev >= setting("event_upload_minutes", 5) or minute < last_ev
   event_due = (ongoing or pending) and retry_ok
-  happening = bool(fresh) or event_due
+  water_pending = (st.get("water_pending") or []) + water_events
+  st["water_pending"] = water_pending[-20:]
+  happening = bool(fresh) or event_due or bool(water_events) \
+    or (bool(water_pending) and retry_ok)
 
   if happening or due or on_trial():
     for e in events:
@@ -231,11 +267,12 @@ try:
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
                "model": enviro.model, "uid": helpers.uid()}
     ota.set_deadline(120)
-    sent = send(payload, events)
-    if ongoing or events:
+    sent = send(payload, events, st["water_pending"])
+    if ongoing or events or water_pending:
       st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
     if sent:
       st["pending_events"] = []
+      st["water_pending"] = []
       st["last_upload"] = minute
       forget_kept()
       try:
@@ -259,7 +296,10 @@ try:
   import time
   st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
   save_state(st)
-  enviro.sleep(setting("fast_minutes", 1) if fast else None)
+  nap = setting("fast_minutes", 1) if fast else None
+  if water_wake:  # a watering cycle needs a wake in water_wake minutes
+    nap = water_wake if nap is None else min(nap, water_wake)
+  enviro.sleep(nap)
 
 except Exception as exc:
   enviro.exception(exc)

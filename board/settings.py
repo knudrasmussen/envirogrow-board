@@ -39,12 +39,40 @@ upload_frequency = 1
 # re-sync the clock from the internet every this many hours
 resync_frequency = 168
 
-# watering: auto_water switches the pumps on; targets are soil moisture %
-# (0 for now: no probes fitted. Set real targets when they go into a pot.)
+# Enviro's own auto_water/moisture targets are NOT used any more (its stock
+# watering pumped on a dead probe). Kept off for safety.
 auto_water = False
 moisture_target_a = 0
 moisture_target_b = 0
 moisture_target_c = 0
+
+# ---- watering (water.py; design: envirogrow docs/watering-design.md v3) ----
+# Master switch. Off: probes are read and "would_dose" logged, pumps never run.
+water_auto = False
+# which sockets have a plant: e.g. {"A": "pothos-1", "B": "pothos-2", "C": "pothos-3"}
+channels = {}
+# per channel, measured with Hendrik: probe in air (dry_ms) and in a soaked pot
+# (wet_ms); pump ml_per_s, prime_s (tube refill) and the battery volts at the test
+cal = {}
+# calibration day: read all three probes every wake (costs battery; switch off after)
+probe_raw_every_wake = False
+probe_read_minutes = 60
+trigger_pct = 35.0               # dry at or below this % of dry->wet range
+water_window = (8, 11)           # UK local time, summer time handled
+temp_floor_c = 16.0
+pump_min_vsys = 3.6
+min_days_between = (2, 4)        # (Mar-Oct, Nov-Feb)
+dose_ml = (25, 15)               # per watering, given as 2 pulses split_minutes apart
+split_minutes = 15
+daily_cap_ml = 40
+weekly_cap_ml = (100, 60)
+bottle_ml = 750
+bottle_warn_ml = 150
+bottle_stop_ml = 50
+# bump to act once (only a higher number counts, so a rollback can't re-fire):
+refill_id = 0                    # bottle refilled (HA's button does this over MQTT too)
+water_reset_id = 0               # clear locks (flow fail, pump interrupted, ...)
+pump_test = None                 # {"id": 1, "channel": "A", "seconds": 10}: USB power only
 
 # Enviro runs warm on USB power; this much is taken off the temperature (°C)
 usb_power_temperature_offset = 4.5
