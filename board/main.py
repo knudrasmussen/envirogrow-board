@@ -9,7 +9,10 @@ from time import sleep
 sleep(0.5)  # Enviro issue #117: may not boot without this
 
 import ota
-ota.boot()  # finishes or undoes an update; rolls back a failing release
+try:
+    ota.boot()  # finishes or undoes an update; rolls back a failing release
+except Exception as e:
+    ota.log("boot check failed:", e)
 
 # settings.py (updatable) overrides config.py (board only: passwords etc.)
 try:

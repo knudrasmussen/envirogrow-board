@@ -356,7 +356,7 @@ def fetch_json(url):
             data += chunk
             if len(data) > 16384:
                 raise OSError("manifest too big")
-        return json.loads(data)
+        return json.loads(data.decode())
     finally:
         s.close()
 
