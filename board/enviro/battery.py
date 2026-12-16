@@ -38,7 +38,14 @@ def read_vsys(samples=10):
         total = 0
         for _ in range(samples):
             total += adc.read_u16()
-        return round(total / samples * 3 * 3.3 / 65535, 3)
+        try:
+            import settings
+            scale = float(getattr(settings, "vsys_scale", 1.0))
+            if not 0.8 <= scale <= 1.2:
+                scale = 1.0
+        except Exception:
+            scale = 1.0
+        return round(total / samples * 3 * 3.3 / 65535 * scale, 3)
     except Exception:
         return None
     finally:
