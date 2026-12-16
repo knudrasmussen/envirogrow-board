@@ -1,8 +1,8 @@
 {
  "files": {
   "app.py": [
-   9215,
-   "164dceeb99f05306cbbf718c4450cf15aa3cf27a3d9fc03d30fb1da2308a5730"
+   11654,
+   "93d3b984d085b688451a3a5519b73aa798f41aa19014583f960f586d37fc3a66"
   ],
   "enviro/__init__.py": [
    24680,
@@ -13,8 +13,8 @@
    "4e3c87547b6ec0112811ce72143111787f2c4667c48e0741a780ed811308028e"
   ],
   "enviro/boards/grow.py": [
-   3954,
-   "ae4b240b0f2c3a3a0c2cc8c1a2752680d6717bfd12f02bd0e30c08f8df3f1bf9"
+   2581,
+   "dd1df91babb79186520df4d65f37f7bd3b3c4a15f85d0a83dce2b89aabca3394"
   ],
   "enviro/boards/indoor.py": [
    2496,
@@ -153,8 +153,8 @@
    "dac0d2cd2270ee869fcde037db14ca0eb9ac4bf4a8aa9d4d218684b4577ea104"
   ],
   "enviro/mqttsimple.py": [
-   6659,
-   "9fde3ab9e223ef27b4981b19b37937e36a7e8d10719f81a3dd7524dcc0c274c1"
+   6716,
+   "7e877137d7640369e9a011ff06b1662fb7c5507593098992600be0cfb21d6e0a"
   ],
   "enviro/provisioning.py": [
    6858,
@@ -189,16 +189,24 @@
    "a512940fd29f6c03fe6a4325b1c7ad0551f94f4e5d8a1120da594c93e344ba21"
   ],
   "settings.py": [
-   2357,
-   "5c0a773ab9a2115b2a0a86869b90443af776d2a51b479857ff2e1462116013dc"
+   3721,
+   "677d35b1f7efbfa32ff5918e3302b70fbf6f1214cacca28c65c840702c716933"
   ],
   "shower.py": [
    4300,
    "00074ddc0a979d5ef7ad41ca77140862c6a19b3aa5571780884cf3baf3337119"
+  ],
+  "water.py": [
+   17142,
+   "8f48bf2cc0e7c795636d91f6ecc012704a2f1467715d72323b8e60f6fe06da39"
+  ],
+  "watering.py": [
+   6700,
+   "92b565ecf96787e6ba9f0d57f138ee7c5ac385815d02cc099c07a76b43ce8670"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r12/board/",
- "sig": "0a9f2c144dbcc0e6f076a50fd34053b1d33b46f86f67f21182c98691e67ebee9",
- "tag": "r12",
- "version": 12
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r13/board/",
+ "sig": "40e55471ef8798f6a2109444a50f2e940ce514c9336adb5db9c533f950a05971",
+ "tag": "r13",
+ "version": 13
 }
