@@ -185,12 +185,12 @@
    "a512940fd29f6c03fe6a4325b1c7ad0551f94f4e5d8a1120da594c93e344ba21"
   ],
   "settings.py": [
-   762,
-   "da27743339bc8152c51b137093ecfc21e2cadc446b4907495eb239572d837f29"
+   769,
+   "c0bcdfdce60ad7ebca1f67da3eac09e1197aeb877219e6e37f97734f0ca99026"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r8/board/",
- "sig": "c54829c8ec9f522733fbfddaa053fc6c1ed5449dc399ccfa0c4c5e0a20754c1f",
- "tag": "r8",
- "version": 8
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r9/board/",
+ "sig": "378f00e52c408fcdeb095d9c5bda9b57188f2f10952b9ac863f4e0bbc0ffed8c",
+ "tag": "r9",
+ "version": 9
 }
