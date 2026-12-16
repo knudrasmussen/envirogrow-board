@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs safe-ota (pinned version) for this project. See README.md.
+exec uvx --quiet --from "git+https://github.com/knudrasmussen/micropython-safe-ota@v1.0.0" safe-ota status "$@"

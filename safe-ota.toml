@@ -1,0 +1,5 @@
+# Over-the-air updates: https://github.com/knudrasmussen/micropython-safe-ota
+board_dir = "board"
+repo = "knudrasmussen/envirogrow-board"
+branch = "main"
+protect = ["config.py"]   # board only: Wi-Fi + MQTT logins, ota_url, ota_enabled
