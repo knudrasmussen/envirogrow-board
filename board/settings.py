@@ -18,6 +18,9 @@ heartbeat_minutes = 30
 # while a shower / condensation lasts, send the latest reading this often;
 # the start and end of each go out at once
 event_upload_minutes = 5
+# an event older than this (e.g. a bathroom damp for hours) goes back to
+# 5-min readings and heartbeat uploads; its end still goes out at once
+event_fast_max_min = 60
 
 # shower / condensation detection (see shower.py)
 shower_rise_rh = 8.0             # %RH rise within shower_lookback_min = shower

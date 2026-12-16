@@ -65,6 +65,13 @@ def keep(row):
     f.write(ujson.dumps(row) + "\n")
 
 
+def try_keep(row):
+  try:
+    keep(row)
+  except Exception as e:  # e.g. flash full: still upload, which clears space
+    enviro.logging.error(f"! could not keep reading: {e}")
+
+
 def batches():
   # streams the kept readings, oldest first, BATCH at a time (little RAM)
   for path in (OLDER, MINUTES):
@@ -121,9 +128,9 @@ def send(payload, events):
                         keepalive=60)
     client.connect()
     r = payload["readings"]
-    for name, trigger in events:
+    for name, trigger, when in events:
       client.publish(topic + "/event", ujson.dumps({
-        "event": name, "trigger": trigger, "timestamp": payload["timestamp"],
+        "event": name, "trigger": trigger, "timestamp": when,
         "temperature": r.get("temperature"), "humidity": r.get("humidity"),
         "dew_point": r.get("dew_point"), "spread": r.get("spread")}))
     for rows in batches():
@@ -131,7 +138,9 @@ def send(payload, events):
       client.publish(topic + "/history", ujson.dumps({
         "nickname": config.nickname, "uid": payload["uid"], "sent": payload["timestamp"],
         "readings": rows}))
-    client.publish(topic, ujson.dumps(payload), retain=True)
+    # QoS 1: waits for the broker's acknowledgement, which also proves the
+    # batches sent before it on this connection arrived
+    client.publish(topic, ujson.dumps(payload), retain=True, qos=1)
     ok = True
   except Exception as e:
     enviro.logging.error(f"! upload failed: {e}")
@@ -182,12 +191,22 @@ try:
     and reading.get("humidity") is not None and prev[1] is not None \
     and reading["humidity"] - prev[1] >= setting("fast_rise_rh", 3.0)
   near = spread is not None and spread < setting("fast_spread", 4.0)
-  if rise or near or reading["event"] != "none":
+  # a long event (a damp room for hours) stops counting: back to 5-min readings
+  # and heartbeat-only uploads, or the batteries pay for it all day
+  if reading["event"] == "none":
+    st["event_since"] = None
+  elif st.get("event_since") is None:
+    st["event_since"] = minute
+  long_event = st.get("event_since") is not None and \
+    minute - st["event_since"] >= setting("event_fast_max_min", 60)
+  if long_event:
+    near = False
+  if rise or near or (reading["event"] != "none" and not long_event):
     st["fast_until"] = minute + setting("fast_calm_minutes", 10)
   fast = minute < (st.get("fast_until") or 0)
   reading["interval"] = setting("fast_minutes", 1) if fast else setting("reading_frequency", 5)
 
-  keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
+  try_keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
         "pressure": reading.get("pressure"), "luminance": reading.get("luminance"),
         "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage"),
         "awake_ms": reading["awake_ms"]})
@@ -195,11 +214,16 @@ try:
   last = st.get("last_upload")
   heartbeat = setting("heartbeat_minutes", 30)
   due = last is None or minute - last >= heartbeat or minute < last
-  ongoing = reading["event"] != "none"
+  ongoing = reading["event"] != "none" and not long_event
+  # events not yet sent (a failed upload) go out with the next one
+  pending = st.get("pending_events") or []
+  fresh = [[e[0], e[1], now] for e in events]
+  events = (pending + fresh)[-10:]
+  st["pending_events"] = events
   last_ev = st.get("last_event_upload")
-  event_due = ongoing and (last_ev is None or minute - last_ev >= setting("event_upload_minutes", 5)
-                           or minute < last_ev)
-  happening = bool(events) or event_due
+  retry_ok = last_ev is None or minute - last_ev >= setting("event_upload_minutes", 5) or minute < last_ev
+  event_due = (ongoing or pending) and retry_ok
+  happening = bool(fresh) or event_due
 
   if happening or due or on_trial():
     for e in events:
@@ -207,10 +231,12 @@ try:
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
                "model": enviro.model, "uid": helpers.uid()}
     ota.set_deadline(120)
-    if send(payload, events):
+    sent = send(payload, events)
+    if ongoing or events:
+      st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
+    if sent:
+      st["pending_events"] = []
       st["last_upload"] = minute
-      if ongoing or events:
-        st["last_event_upload"] = minute
       forget_kept()
       try:
         ota.proven()  # readings left the board: this release works

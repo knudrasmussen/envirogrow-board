@@ -651,6 +651,10 @@ def sleep(time_override=None):
 
   # calculate how many minutes into the day we are
   if time_override is not None:
+    # same edge case as below: an alarm for a minute already begun never fires
+    # (the clock chip then waits a whole day), so leave a few seconds' margin
+    if second > 50:
+      minute += 1
     minute += time_override
   else:
     # if the time is very close to the end of the minute, advance to the next minute
@@ -667,11 +671,10 @@ def sleep(time_override=None):
     hour -= 24
   ampm = "am" if hour < 12 else "pm"
 
-  logging.info(f"  - setting alarm to wake at {hour:02}:{minute:02}{ampm}")
-
-  # sleep until next scheduled reading
+  # sleep until next scheduled reading (set first: the log line is a slow flash write)
   rtc.set_alarm(0, minute, hour)
   rtc.enable_alarm_interrupt(True)
+  logging.info(f"  - setting alarm to wake at {hour:02}:{minute:02}{ampm}")
 
   # disable the vsys hold, causing us to turn off
   logging.info("  - shutting down")

@@ -32,7 +32,7 @@ def fake_modules():
         def connect(self):
             if not broker_up[0]:
                 raise OSError("ETIMEDOUT")
-        def publish(self, topic, msg, retain=False):
+        def publish(self, topic, msg, retain=False, qos=0):
             published.append((topic, json.loads(msg), retain))
         def disconnect(self): pass
     mqtt = types.ModuleType("enviro.mqttsimple"); mqtt.MQTTClient = Client
@@ -168,6 +168,37 @@ def main():
         wake()
     n = sum(len(p[1]["readings"]) for p in published if p[0].endswith("/history"))
     assert n >= 14, n
+    published.clear()
+
+    # 6. damp room for hours: fast mode and event uploads stop after an hour
+    humidity[0] = 82  # 21 C / 82 % -> spread ~3, condensation risk
+    t0 = clock[0]
+    while clock[0] < t0 + 240:
+        wake()
+    assert next_sleep[0] is None, "still in fast mode after 4 h of damp"
+    late = [p for p in published if p[0] == "enviro/bathroom-pothos"
+            and p[1]["timestamp"] >= "2026-12-16T%02d:%02d" % ((t0 + 120) // 60 % 24, (t0 + 120) % 60)]
+    assert len(late) <= 6, len(late)  # heartbeat only
+    humidity[0] = 60
+    for _ in range(5):
+        wake()
+    published.clear()
+
+    # 7. broker down while a shower starts: event kept and sent later, no per-minute retries
+    broker_up[0] = False
+    tries = [0]
+    for h in (80, 92, 92, 92, 92, 92):
+        humidity[0] = h
+        wake()
+    broker_up[0] = True
+    humidity[0] = 92
+    for _ in range(8):
+        wake()
+    ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
+    assert "shower_start" in ev, ev
+    humidity[0] = 60
+    for _ in range(30):
+        wake()
     published.clear()
 
     # 5. on trial: online every wake, proven after the first
