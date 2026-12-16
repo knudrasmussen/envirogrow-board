@@ -13,6 +13,8 @@
 #   enviro/<nickname>/history  the kept readings, in batches of up to 30
 #   enviro/<nickname>/event    shower_start/shower_end/condensation_risk/condensation_clear
 # (main.py already waits the 0.5 s Enviro issue #117 needs)
+import time
+T_APP = time.ticks_ms()  # ms from power-on to here: boot, main.py, updater checks
 import enviro
 import os, ujson
 
@@ -111,16 +113,23 @@ def on_trial():
     return False
 
 
+SEND_MS = {}
+
+
 def send(payload, events, water_events=()):
   """One Wi-Fi + MQTT session for everything. True if it all went."""
   import config, ota
   from enviro.mqttsimple import MQTTClient
-  if not enviro.connect_to_wifi():
+  t_wifi = time.ticks_ms()
+  connected = enviro.connect_to_wifi()
+  SEND_MS["wifi_ms"] = time.ticks_diff(time.ticks_ms(), t_wifi)
+  if not connected:
     return False
   topic = "enviro/" + config.nickname
   ok = False
   client = None
   enviro.activity_led(60)  # white on while uploading
+  t_mqtt = time.ticks_ms()
   try:
     payload["readings"]["wifi_rssi"] = enviro.wifi_rssi
     client = MQTTClient(payload["uid"], config.mqtt_broker_address,
@@ -161,6 +170,7 @@ def send(payload, events, water_events=()):
     # batches sent before it on this connection arrived
     client.publish(topic, ujson.dumps(payload), retain=True, qos=1)
     ok = True
+    SEND_MS["mqtt_ms"] = time.ticks_diff(time.ticks_ms(), t_mqtt)
   except Exception as e:
     enviro.logging.error(f"! upload failed: {e}")
   finally:
@@ -198,6 +208,10 @@ try:
 
   st = load_state()
   reading["awake_ms"] = st.get("awake_ms")  # how long the previous wake took
+  reading["boot_ms"] = T_APP                  # this wake: power-on to app start
+  reading["read_ms"] = time.ticks_diff(time.ticks_ms(), T_APP)  # app start to here (sensors)
+  for k in ("wifi_ms", "mqtt_ms"):              # the last upload's Wi-Fi join and MQTT session
+    reading["last_" + k] = st.get(k)
   prev = st["recent"][-1] if st.get("recent") else None
   cfg = {k: setting(k, v) for k, v in shower.DEFAULTS.items()}
   st, events, dp, spread = shower.step(st, minute, reading.get("temperature"), reading.get("humidity"), cfg)
@@ -242,7 +256,7 @@ try:
   try_keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
         "pressure": reading.get("pressure"), "luminance": reading.get("luminance"),
         "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage"),
-        "awake_ms": reading["awake_ms"]})
+        "awake_ms": reading["awake_ms"], "boot_ms": T_APP})
 
   last = st.get("last_upload")
   heartbeat = setting("heartbeat_minutes", 30)
@@ -268,6 +282,7 @@ try:
                "model": enviro.model, "uid": helpers.uid()}
     ota.set_deadline(120)
     sent = send(payload, events, st["water_pending"])
+    st.update(SEND_MS)
     if ongoing or events or water_pending:
       st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
     if sent:
@@ -293,7 +308,6 @@ try:
       enviro.stop_activity_led()
   ota.check = check
 
-  import time
   st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
   save_state(st)
   nap = setting("fast_minutes", 1) if fast else None

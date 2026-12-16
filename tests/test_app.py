@@ -19,7 +19,7 @@ pumped = []     # what app.py asked enviro.sleep() for
 def fake_modules():
     m = {}
     m["ujson"] = json
-    m["time"] = types.SimpleNamespace(sleep=lambda s: None, ticks_ms=lambda: 2345)
+    m["time"] = types.SimpleNamespace(sleep=lambda s: None, ticks_ms=lambda: 2345, ticks_diff=lambda a, b: a - b)
 
     helpers = types.ModuleType("enviro.helpers")
     def now():
