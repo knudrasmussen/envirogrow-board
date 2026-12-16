@@ -25,6 +25,8 @@ def upload_reading(reading):
     # Not using SSL
       mqtt_client = MQTTClient(reading["uid"], server, user=username, password=password, keepalive=60)
     # Now continue with connection and upload
+    import enviro
+    reading["readings"]["wifi_rssi"] = enviro.wifi_rssi  # signal at upload time, dBm
     mqtt_client.connect()
     mqtt_client.publish(f"enviro/{nickname}", ujson.dumps(reading), retain=True)
     mqtt_client.disconnect()

@@ -133,9 +133,49 @@ rtc = PCF85063A(i2c)
 i2c.writeto_mem(0x51, 0x00, b'\x00') # ensure rtc is running (this should be default?)
 rtc.enable_timer_interrupt(False)
 
+# battery (VSYS) voltage, read now while Wi-Fi is certainly off; see enviro/battery.py
+try:
+  from enviro.battery import read_vsys
+  battery_voltage = read_vsys()
+except Exception:
+  battery_voltage = None
+
+# How the previous wake ended ("asleep" = it powered down normally). Anything
+# else means it was cut short (watchdog, crash, power) and says how far it got.
+def set_stage(stage):
+  try:
+    with open("stage.txt", "w") as f:
+      f.write(stage)
+  except OSError:
+    pass
+
+try:
+  with open("stage.txt") as f:
+    last_wake_end = f.read()
+except OSError:
+  last_wake_end = None
+set_stage("awake")
+
+wifi_rssi = None  # dBm, measured right after each Wi-Fi connect
+
 t = rtc.datetime()
 # BUG ERRNO 22, EINVAL, when date read from RTC is invalid for the pico's RTC.
 RTC().datetime((t[0], t[1], t[2], t[6], t[3], t[4], t[5], 0)) # synch PR2040 rtc too
+
+# A backup wake-up alarm. If the wake is cut short (watchdog, crash, power
+# dip) the board switches off, and only the clock chip's alarm turns it on
+# again. main.py sets one at boot; anything that resets or moves the clock
+# chip's time must set it again, or the board can sleep for a day or forever.
+def arm_safety_alarm(minutes=6):
+  try:
+    dt = rtc.datetime()
+    minute = dt[4] + minutes
+    hour = (dt[3] + minute // 60) % 24
+    rtc.clear_alarm_flag()
+    rtc.set_alarm(0, minute % 60, hour)
+    rtc.enable_alarm_interrupt(True)
+  except Exception as e:
+    logging.error(f"! could not set safety alarm: {e}")
 
 # jazz up that console! toot toot!
 print("       ___            ___            ___          ___          ___            ___       ")
@@ -249,6 +289,12 @@ def connect_to_wifi():
     elapsed_ms = reconnect_wifi(config.wifi_ssid, config.wifi_password, config.wifi_country)
     # a slow connection time will drain the battery faster and may
     # indicate a poor quality connection
+    global wifi_rssi
+    try:
+      import network
+      wifi_rssi = network.WLAN(network.STA_IF).status("rssi")
+    except Exception:
+      wifi_rssi = None
     seconds_to_connect = elapsed_ms / 1000
     if seconds_to_connect > 5:
       logging.warn("  - took", seconds_to_connect, "seconds to connect to wifi")
@@ -317,6 +363,7 @@ def sync_clock_from_ntp():
   if not connect_to_wifi():
     return False
   #TODO Fetch only does one attempt. Can also optionally set Pico RTC (do we want this?)
+  set_stage("ntp")
   timestamp = ntp.fetch()
   if not timestamp:
     logging.error("  - failed to fetch time from ntp server")
@@ -337,6 +384,7 @@ def sync_clock_from_ntp():
     return False
 
   logging.info("  - rtc synched")
+  arm_safety_alarm()  # the reset above wiped the alarm main.py set
   
   # write out the sync time log
   with open("sync_time.txt", "w") as syncfile:
@@ -409,11 +457,8 @@ def get_sensor_readings():
 
 
   readings = get_board().get_sensor_readings(seconds_since_last, vbus_present)
-  try:
-    from enviro.battery import read_vsys
-    readings["voltage"] = read_vsys()  # before Wi-Fi starts; see enviro/battery.py
-  except Exception:
-    readings["voltage"] = None
+  readings["voltage"] = battery_voltage  # read at start-up, before Wi-Fi
+  readings["last_wake_end"] = last_wake_end
 
   # write out the last time log
   with open("last_time.txt", "w") as timefile:
@@ -468,6 +513,7 @@ def is_upload_needed():
 
 # upload cached readings to the configured destination
 def upload_readings():
+  set_stage("upload")
   if not connect_to_wifi():
     logging.error(f"  - cannot upload readings, wifi connection failed")
     return False
@@ -621,6 +667,7 @@ def sleep(time_override=None):
 
   # disable the vsys hold, causing us to turn off
   logging.info("  - shutting down")
+  set_stage("asleep")
   hold_vsys_en_pin.init(Pin.IN)
 
   # if we're still awake it means power is coming from the USB port in which
