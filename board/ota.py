@@ -218,7 +218,20 @@ def arm_safety_alarm(minutes):
 
 # ---------------------------------------------------------------- boot, rollback
 
+def _sync_clock():
+    # so our log lines carry the real time (Enviro does the same, later)
+    try:
+        from pimoroni_i2c import PimoroniI2C
+        from pcf85063a import PCF85063A
+        from machine import RTC
+        t = PCF85063A(PimoroniI2C(4, 5, 100000)).datetime()
+        RTC().datetime((t[0], t[1], t[2], t[6], t[3], t[4], t[5], 0))
+    except Exception:
+        pass
+
+
 def boot():
+    _sync_clock()
     st = load_state()
     if st["status"] == "installing":
         rollback("install was interrupted")
