@@ -7,6 +7,11 @@ from phew import logging
 
 CHANNEL_NAMES = ['A', 'B', 'C']
 
+# No moisture probes plugged in yet: skip reading the empty sockets (3 s per
+# wake) and the dry-soil beeps, and report moisture as null. Set True when the
+# probes go into a pot, and release.
+MOISTURE_PROBES_FITTED = False
+
 bme280 = BreakoutBME280(i2c, 0x77)
 ltr559 = BreakoutLTR559(i2c)
 
@@ -107,9 +112,12 @@ def get_sensor_readings(seconds_since_last, is_usb_power):
 
   ltr_data = ltr559.get_reading()
 
-  moisture_levels = moisture_readings()
-
-  water(moisture_levels) # run pumps if needed
+  if MOISTURE_PROBES_FITTED:
+    moisture_levels = moisture_readings()
+    water(moisture_levels) # run pumps if needed
+    moisture_levels = [round(m, 2) for m in moisture_levels]
+  else:
+    moisture_levels = [None, None, None]
 
   from ucollections import OrderedDict
   return OrderedDict({
@@ -117,9 +125,9 @@ def get_sensor_readings(seconds_since_last, is_usb_power):
     "humidity": round(bme280_data[2], 2),
     "pressure": round(bme280_data[1] / 100.0, 2),
     "luminance": round(ltr_data[BreakoutLTR559.LUX], 2),
-    "moisture_a": round(moisture_levels[0], 2),
-    "moisture_b": round(moisture_levels[1], 2),
-    "moisture_c": round(moisture_levels[2], 2)
+    "moisture_a": moisture_levels[0],
+    "moisture_b": moisture_levels[1],
+    "moisture_c": moisture_levels[2]
   })
   
 def play_tone(frequency = None):
