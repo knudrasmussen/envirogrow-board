@@ -9,8 +9,8 @@
    "db2db4a0854f7b23f7ced0f6236fb19553b1c79248c3d3961c9f3a4f74f71d07"
   ],
   "enviro/boards/grow.py": [
-   3617,
-   "5c51bed2f3011c2957201872a35be98ed538ab70ef503c34fcf894cf44ce4aa5"
+   3954,
+   "ae4b240b0f2c3a3a0c2cc8c1a2752680d6717bfd12f02bd0e30c08f8df3f1bf9"
   ],
   "enviro/boards/indoor.py": [
    2496,
@@ -185,12 +185,12 @@
    "a512940fd29f6c03fe6a4325b1c7ad0551f94f4e5d8a1120da594c93e344ba21"
   ],
   "settings.py": [
-   769,
-   "c0bcdfdce60ad7ebca1f67da3eac09e1197aeb877219e6e37f97734f0ca99026"
+   841,
+   "a158452d3cee60b2b4fea5699ae2cec6cfb9e4cd0cca1a60a0e88865b1237599"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r9/board/",
- "sig": "378f00e52c408fcdeb095d9c5bda9b57188f2f10952b9ac863f4e0bbc0ffed8c",
- "tag": "r9",
- "version": 9
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r10/board/",
+ "sig": "1019443ce807d3b83b7faab0f7fff9b2727eff33aa7e741d41421d31308827a1",
+ "tag": "r10",
+ "version": 10
 }
