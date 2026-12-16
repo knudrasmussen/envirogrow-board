@@ -61,6 +61,15 @@ def pulse_activity_led(speed_hz = 1):
   activity_led_timer.deinit()
   activity_led_timer.init(period=50, mode=Timer.PERIODIC, callback=activity_led_callback)
 
+# a few quick flashes (battery-friendly "I'm reading")
+def blink_activity_led(times=2, on_ms=40, off_ms=120):
+  for i in range(times):
+    activity_led(100)
+    time.sleep_ms(on_ms)
+    activity_led(0)
+    if i < times - 1:
+      time.sleep_ms(off_ms)
+
 # turn off the activity led and disable any pulsing animation that's running
 def stop_activity_led():
   global activity_led_timer
@@ -237,11 +246,12 @@ def reconnect_wifi(ssid, password, country, hostname=None):
     return status
 
   # Return True on expected status, exception on error status (negative) and False on timeout
-  def wait_status(expected_status, *, timeout=10, tick_sleep=0.5):
+  def wait_status(expected_status, *, timeout=10, tick_sleep=0.1):
     for i in range(math.ceil(timeout / tick_sleep)):
       time.sleep(tick_sleep)
-      status = dump_status()
+      status = wlan.status()  # logged only when it settles: each log line is a flash write
       if status == expected_status:
+        dump_status()
         return True
       if status < 0:
         raise Exception(status_names[status])
@@ -603,9 +613,7 @@ def startup():
   # log the wake reason
   logging.info("  - wake reason:", wake_reason_name(reason))
 
-  # also immediately turn on the LED to indicate that we're doing something
-  logging.debug("  - turn on activity led")
-  pulse_activity_led(0.5)
+  # LED stays off: app.py blinks it when reading and lights it when uploading
 
   # see if we were woken to attempt a reupload
   if helpers.file_exists("reattempt_upload.txt"):

@@ -11,12 +11,13 @@ broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
 trial = ["ok"]
+next_sleep = [None]     # what app.py asked enviro.sleep() for
 
 
 def fake_modules():
     m = {}
     m["ujson"] = json
-    m["time"] = types.SimpleNamespace(sleep=lambda s: None)
+    m["time"] = types.SimpleNamespace(sleep=lambda s: None, ticks_ms=lambda: 2345)
 
     helpers = types.ModuleType("enviro.helpers")
     def now():
@@ -51,11 +52,17 @@ def fake_modules():
                                           "last_wake_end": "asleep", "ota_version": 12, "ota_status": "ok"}
     class Slept(Exception): pass
     enviro.Slept = Slept
-    def sleep(t=None): raise Slept()
+    def sleep(t=None):
+        next_sleep[0] = t
+        raise Slept()
     enviro.sleep = sleep
     def exception(e): raise e
     enviro.exception = exception
     enviro.halt = lambda msg: sleep()
+    enviro.blink_activity_led = lambda *a: None
+    enviro.activity_led = lambda b: None
+    enviro.pulse_activity_led = lambda *a: None
+    enviro.stop_activity_led = lambda: None
     m["enviro"], m["enviro.helpers"], m["enviro.mqttsimple"] = enviro, helpers, mqtt
 
     ota = types.ModuleType("ota")
@@ -64,6 +71,7 @@ def fake_modules():
     ota.load_state = lambda: {"status": trial[0]}
     def proven(): trial[0] = "ok"
     ota.proven = proven
+    ota.check = lambda *a, **k: "not due"
     m["ota"] = ota
     m["config"] = types.SimpleNamespace(nickname="bathroom-pothos", mqtt_broker_address="x",
                                         mqtt_broker_username="u", mqtt_broker_password="p")
@@ -91,7 +99,8 @@ def wake():
                 sys.modules.pop(k, None)
             else:
                 sys.modules[k] = v
-    clock[0] += 1
+    t = next_sleep[0]
+    clock[0] = clock[0] + t if t else (clock[0] // 5 + 1) * 5  # Enviro aligns to 5 min
 
 
 def topics():
@@ -114,41 +123,51 @@ def main():
     assert r["event"] == "none"
     published.clear()
 
-    # 2. quiet minutes: offline until the heartbeat (30 min)
-    for _ in range(29):
+    # 2. quiet: 5-min wakes, offline until the heartbeat (30 min)
+    start = clock[0]
+    while clock[0] < start + 25:
         wake()
+        assert next_sleep[0] is None  # quiet = normal 5-min sleep
     assert published == [], topics()
-    wake()  # minute 30
+    while not published:
+        wake()
     hist = [p for p in published if p[0].endswith("/history")]
-    assert sum(len(p[1]["readings"]) for p in hist) == 30, [len(p[1]["readings"]) for p in hist]
-    assert all(len(p[1]["readings"]) <= 30 for p in hist)
+    n = sum(len(p[1]["readings"]) for p in hist)
+    assert 5 <= n <= 7, n  # ~6 readings in 30 min
     assert not os.path.exists("minutes.txt")
+    r = [p for p in published if p[0] == "enviro/bathroom-pothos"][-1][1]["readings"]
+    assert r["awake_ms"] == 2345 and r["interval"] == 5
     published.clear()
 
-    # 3. a shower: event goes out at once, then every minute, then shower_end
-    for h in (75, 88, 92, 92, 85, 75, 66, 63, 62):
+    # 3. a shower: jump -> fast mode (1 min), event at once, latest every 5 min, end
+    seq = [75, 88, 92, 92, 92, 92, 90, 88, 85, 80, 75, 70, 66, 63, 62, 61, 60, 60, 60, 60]
+    sleeps = []
+    for h in seq:
         humidity[0] = h
         wake()
+        sleeps.append(next_sleep[0])
+    assert sleeps[0] == 1, sleeps
     ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
-    assert ev[0] == "shower_start", ev
-    assert "shower_end" in ev and "condensation_risk" in ev, ev
+    assert ev[0] == "shower_start" and "shower_end" in ev, ev
     latest_n = sum(1 for p in published if p[0] == "enviro/bathroom-pothos")
-    assert latest_n >= 6, latest_n
+    assert 4 <= latest_n <= 10, latest_n  # not every minute
+    published.clear()
+    humidity[0] = 60
+    for _ in range(25):
+        wake()
+    assert next_sleep[0] is None, "back to 5-min readings once calm"
     published.clear()
 
-    # 4. broker down during a quiet spell: readings kept, sent at the next heartbeat
-    humidity[0] = 60
-    for _ in range(5):
-        wake()  # let condensation clear
-    published.clear()
+    # 4. broker down during a quiet spell: readings kept, sent at a later heartbeat
     broker_up[0] = False
-    for _ in range(40):
+    t0 = clock[0]
+    while clock[0] < t0 + 70:
         wake()
     broker_up[0] = True
-    for _ in range(40):
+    while clock[0] < t0 + 140:
         wake()
     n = sum(len(p[1]["readings"]) for p in published if p[0].endswith("/history"))
-    assert n >= 40, n
+    assert n >= 14, n
     published.clear()
 
     # 5. on trial: online every wake, proven after the first

@@ -7,7 +7,7 @@ import math
 
 DEFAULTS = {
     "shower_rise_rh": 8.0,          # RH rise (%RH) over the last few readings = shower
-    "shower_lookback_min": 4,       # ... measured over this many minutes
+    "shower_lookback_min": 6,       # ... measured over this many minutes
     "shower_end_margin_rh": 5.0,    # shower over when RH is back within this of where it started
     "shower_max_min": 120,          # ... or after this long, whatever RH does
     "condensation_spread": 3.0,     # temp - dew point below this (°C) = cold surfaces fog

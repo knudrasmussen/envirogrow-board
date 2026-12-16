@@ -1,18 +1,18 @@
 # app.py - Enviro's program for bathroom-pothos (started by main.py).
 #
 # Every wake: read the sensors with Wi-Fi OFF and keep the reading on the
-# board. Go online only when it matters:
+# board. Wake every reading_frequency minutes (5) when quiet, every
+# fast_minutes (1) when humidity jumps or the air nears its dew point.
+# Go online only when it matters:
 #   - a shower or condensation risk starts or ends (shower.py): send at once,
-#     then every reading while it lasts;
+#     then the latest every event_upload_minutes while it lasts;
 #   - the heartbeat is due (settings.heartbeat_minutes): send everything kept;
 #   - a new release is on trial: send every wake, so it can prove itself.
 # MQTT topics:
 #   enviro/<nickname>          latest reading, retained (as before, plus new fields)
 #   enviro/<nickname>/history  the kept readings, in batches of up to 30
 #   enviro/<nickname>/event    shower_start/shower_end/condensation_risk/condensation_clear
-from time import sleep
-sleep(0.5)  # Enviro issue #117
-
+# (main.py already waits the 0.5 s Enviro issue #117 needs)
 import enviro
 import os, ujson
 
@@ -113,6 +113,7 @@ def send(payload, events):
   topic = "enviro/" + config.nickname
   ok = False
   client = None
+  enviro.activity_led(60)  # white on while uploading
   try:
     payload["readings"]["wifi_rssi"] = enviro.wifi_rssi
     client = MQTTClient(payload["uid"], config.mqtt_broker_address,
@@ -135,6 +136,7 @@ def send(payload, events):
   except Exception as e:
     enviro.logging.error(f"! upload failed: {e}")
   finally:
+    enviro.activity_led(0)
     try:
       if client:
         client.disconnect()
@@ -162,24 +164,42 @@ try:
   from enviro import helpers
 
   reading = enviro.get_sensor_readings()  # includes voltage, last_wake_end, ota fields
+  enviro.blink_activity_led()
   now = helpers.datetime_string()
   minute = helpers.timestamp(now) // 60
 
   st = load_state()
+  reading["awake_ms"] = st.get("awake_ms")  # how long the previous wake took
+  prev = st["recent"][-1] if st.get("recent") else None
   cfg = {k: setting(k, v) for k, v in shower.DEFAULTS.items()}
   st, events, dp, spread = shower.step(st, minute, reading.get("temperature"), reading.get("humidity"), cfg)
   reading["dew_point"] = None if dp is None else round(dp, 2)
   reading["spread"] = None if spread is None else round(spread, 2)
   reading["event"] = shower.event_name(st)
 
+  # fast mode: humidity jumped, air near its dew point, or an event is on
+  rise = prev is not None and 0 < minute - prev[0] <= 2 * setting("reading_frequency", 5) \
+    and reading.get("humidity") is not None and prev[1] is not None \
+    and reading["humidity"] - prev[1] >= setting("fast_rise_rh", 3.0)
+  near = spread is not None and spread < setting("fast_spread", 4.0)
+  if rise or near or reading["event"] != "none":
+    st["fast_until"] = minute + setting("fast_calm_minutes", 10)
+  fast = minute < (st.get("fast_until") or 0)
+  reading["interval"] = setting("fast_minutes", 1) if fast else setting("reading_frequency", 5)
+
   keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
         "pressure": reading.get("pressure"), "luminance": reading.get("luminance"),
-        "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage")})
+        "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage"),
+        "awake_ms": reading["awake_ms"]})
 
   last = st.get("last_upload")
   heartbeat = setting("heartbeat_minutes", 30)
   due = last is None or minute - last >= heartbeat or minute < last
-  happening = bool(events) or reading["event"] != "none"
+  ongoing = reading["event"] != "none"
+  last_ev = st.get("last_event_upload")
+  event_due = ongoing and (last_ev is None or minute - last_ev >= setting("event_upload_minutes", 5)
+                           or minute < last_ev)
+  happening = bool(events) or event_due
 
   if happening or due or on_trial():
     for e in events:
@@ -189,6 +209,8 @@ try:
     ota.set_deadline(120)
     if send(payload, events):
       st["last_upload"] = minute
+      if ongoing or events:
+        st["last_event_upload"] = minute
       forget_kept()
       try:
         ota.proven()  # readings left the board: this release works
@@ -198,8 +220,20 @@ try:
       st["last_upload"] = minute  # quiet: retry at the next heartbeat, not every minute
     ota.set_deadline(ota.awake_limit_s)
 
+  # slow pulse only while the updater is online checking/fetching a release
+  _check = ota.check
+  def check(*a, **k):
+    enviro.pulse_activity_led(0.5)
+    try:
+      return _check(*a, **k)
+    finally:
+      enviro.stop_activity_led()
+  ota.check = check
+
+  import time
+  st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
   save_state(st)
-  enviro.sleep()
+  enviro.sleep(setting("fast_minutes", 1) if fast else None)
 
 except Exception as exc:
   enviro.exception(exc)
