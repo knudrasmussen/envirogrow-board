@@ -6,8 +6,11 @@ Code for a Pimoroni Enviro Grow (Pico W), based on
 
 - `board/` mirrors the board's filesystem. `app.py` is Enviro's own `main.py`.
 - `board/main.py` starts Enviro inside the updater's safety net: trial runs, rollback,
-  watchdog, and a clock-chip alarm so a battery-powered board always wakes again.
-  A good MQTT upload is what proves a new release works.
+  watchdog (also on button wakes), and a clock-chip alarm so a battery-powered board always
+  wakes again. A new release has 12 wakes (~1 hour) to prove itself: readings must actually
+  leave the board. The update check runs every wake, even if the upload failed.
+- A release can only change these settings, within limits: reading/upload/resync frequency,
+  auto_water, moisture targets, USB temperature offset, ota_check_hours (1-24).
 - `board/settings.py` holds ordinary settings and travels with releases.
   `config.py` (board only, never in git) holds the logins, `ota_url` and `ota_enabled`.
 - **Releases are signed.** `bin/release` reads the key from Doppler (`home`/`dev_personal`
