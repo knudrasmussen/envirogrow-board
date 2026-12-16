@@ -1,0 +1,194 @@
+{
+ "files": {
+  "app.py": [
+   3913,
+   "e18f0f739d98588793aad8eb508d9dc06e8ae84c53734861ce67bfc60b48bd52"
+  ],
+  "enviro/__init__.py": [
+   22605,
+   "7772fb974bbea9bbf779dcc151ea960f2f18c935b53e66d0a17fb099464e9e78"
+  ],
+  "enviro/boards/grow.py": [
+   3617,
+   "5c51bed2f3011c2957201872a35be98ed538ab70ef503c34fcf894cf44ce4aa5"
+  ],
+  "enviro/boards/indoor.py": [
+   2496,
+   "2d5c3f3a84c364f23f1687efc0299ede06cf5729b193205fe9ca8e48fee4be39"
+  ],
+  "enviro/boards/urban.py": [
+   2611,
+   "dfd47f5ee93ff3f5098bd86347b70c4a99219359515c34897f172ae5a23a62a7"
+  ],
+  "enviro/boards/weather.py": [
+   6362,
+   "3385ff44763cf1cb35e44464b2e1974cc696fb79e63eee9d2c26c385a1646eca"
+  ],
+  "enviro/config_defaults.py": [
+   846,
+   "4fdfcefae9d59cf07d23498739148303338d9e57591d9d9fe3b0e1e6ef4cb583"
+  ],
+  "enviro/config_template.py": [
+   1265,
+   "ce0091f1506d638f321dddb3a992285e6874c7c46d87d6bdda4b69cb52eb499d"
+  ],
+  "enviro/constants.py": [
+   1171,
+   "69adceb02f52c5348012ad52bed976242401b8927d5abfab2ac35159cb576516"
+  ],
+  "enviro/destinations/adafruit_io.py": [
+   1767,
+   "0ffa2683f5c1bc7f7ae3bb8c7681bdc9c05620c968c639b3c497e2d1f9fd7650"
+  ],
+  "enviro/destinations/http.py": [
+   778,
+   "4f56e3c33122ec09de701fa2ba0ad6743a6bb8bf97839c15ff79e424787d34bb"
+  ],
+  "enviro/destinations/influxdb.py": [
+   1750,
+   "0f7304ac6c2b31dcb0958b8070b7e0e70119cee66fe8741c07fad8ea348fe689"
+  ],
+  "enviro/destinations/mqtt.py": [
+   1850,
+   "ba396bf9960b5d4931e465898f88d89bbb816c49c35c194a585155c4f73e4ed6"
+  ],
+  "enviro/helpers.py": [
+   3226,
+   "b035e7157142fcd353e62fb03dea5b66706c95871010ef2f4ae1f02929e7ada6"
+  ],
+  "enviro/html/footer.html": [
+   1188,
+   "33bba636e0bfe36fcb2b7b953a86e90f6079d8d77ea7b91527e8d86ace38ae8e"
+  ],
+  "enviro/html/header-mini.html": [
+   88,
+   "973099d433fdb851d1263736dc6dbc69611fd3f0418a547b25eb206e9f4b8d96"
+  ],
+  "enviro/html/header.html": [
+   6651,
+   "88f203583f0fe4b5cc72830f5bbb5eedb20ef8f1a21fb75c22620fef3473c967"
+  ],
+  "enviro/html/images/guide-qr-code.svg": [
+   5911,
+   "99ea7895514981ab8c65ad83e7b7e61f370a68465f4d0884995654cf0ad45944"
+  ],
+  "enviro/html/images/logo-camera.svg": [
+   5629,
+   "cef5362d6fb9a270a17f2e4d0f612802c8f8b5bf6e1b33a6af35cec57c150de9"
+  ],
+  "enviro/html/images/logo-grow.svg": [
+   5255,
+   "5787ca1a658edc0209e164589496c04763b4d5f2472b9b6d44915002f8f96432"
+  ],
+  "enviro/html/images/logo-indoor.svg": [
+   4194,
+   "2327648c838aa3c641b068b926705cd02a3f1babf039381c9ebced531f227bd5"
+  ],
+  "enviro/html/images/logo-urban.svg": [
+   5644,
+   "f020ba43d332ecb55228559dca9da940038bee245e8930276518d67d931ec415"
+  ],
+  "enviro/html/images/logo-weather.svg": [
+   5108,
+   "11f073b178c8124ddeb6e372c1bb9aa5e503e38c15b914e303ffc3c216c2ba60"
+  ],
+  "enviro/html/images/logo.svg": [
+   3420,
+   "0496ed72963bfb5b8bd51385b45d790b8a654fefea1e3b006fbdcedd7a6d05ab"
+  ],
+  "enviro/html/images/photo-camera.jpg": [
+   11336,
+   "3bfd6edf51a4d852c11ba6b13be4d3a861904de11472e3c93bdf06f44cefa817"
+  ],
+  "enviro/html/images/photo-grow.jpg": [
+   12702,
+   "8f178b5f3d62c269214be3dc80482a6e25259d7cf96cf589619c9647ab96f94b"
+  ],
+  "enviro/html/images/photo-indoor.jpg": [
+   11418,
+   "10674cbaff03dacbed760bf274fcd4d606052f3940838359b79f4bcbfe729522"
+  ],
+  "enviro/html/images/photo-urban.jpg": [
+   10764,
+   "f4b410345500072d8e50c69210f16e5b2dc918c64e7b1aa61942f1f8c71a617a"
+  ],
+  "enviro/html/images/photo-weather.jpg": [
+   12078,
+   "1c389328c8afc4e9b00693f5b53748a035b3a5c0e84d3b67371a8f98e5e17e3f"
+  ],
+  "enviro/html/images/pirate-logo.svg": [
+   2460,
+   "ecf1b0f10bd97166ace2e971670c7b9e2caf7f5a84cf5cb0d21d1ae99198a0f2"
+  ],
+  "enviro/html/provision-step-1-nickname.html": [
+   1651,
+   "5148aae616a6ed4621cd5c74f6d2b577931185d69eb139517857cc0268cf7564"
+  ],
+  "enviro/html/provision-step-2-wifi.html": [
+   3914,
+   "5dc0b836ce9fd4444785377daa9cc85350779d8db7ac04dd07e142ca4ded2899"
+  ],
+  "enviro/html/provision-step-3-logging.html": [
+   4785,
+   "ba4ea034e1f42d7ffdbbee040442c33e649b7f93c31e29c0034636dcf6b95d7d"
+  ],
+  "enviro/html/provision-step-4-destination.html": [
+   7605,
+   "879b06fae2d8ad0b8353d8dc1ac91b0bef6efbdeffafcdd5aaa63b5deadc2cd2"
+  ],
+  "enviro/html/provision-step-5-done.html": [
+   2136,
+   "280bb63e6a23452d3283a692b413697a0cdd7c208fa8fa44142f3079804fe812"
+  ],
+  "enviro/html/provision-step-grow-sensors.html": [
+   3593,
+   "29999b122e452028324ee935bc562b0acddbec83a35d8f98334b1c1240fe3501"
+  ],
+  "enviro/html/welcome.html": [
+   1876,
+   "dac0d2cd2270ee869fcde037db14ca0eb9ac4bf4a8aa9d4d218684b4577ea104"
+  ],
+  "enviro/mqttsimple.py": [
+   6635,
+   "f0f7daab0ea14be2db71bbfc808012e4281382dc5d07a2aad9c1814135aea998"
+  ],
+  "enviro/provisioning.py": [
+   6858,
+   "a38a8475bd6dcddb85c9cd154097d87486afcadd7a5b0f64a63a1a961c41d457"
+  ],
+  "phew/__init__.py": [
+   253,
+   "b4dbec81c0a4f97f7eeaed1a5e2d1fb901da56d373236e4e8ff2c3d9ee11c58e"
+  ],
+  "phew/phew/__init__.py": [
+   1965,
+   "7caed8ce4adf946d197cd310a76856461f9e6f518d2862eca436ccb560b6f5a4"
+  ],
+  "phew/phew/dns.py": [
+   1357,
+   "a1b66fda0057a5ee586024b793a1a1203b71996f62815d89f086361995b0efd4"
+  ],
+  "phew/phew/logging.py": [
+   3065,
+   "3f91106bb64bd14893804eb5df038613cc5d1e0873181a71557e22df5d2c4a41"
+  ],
+  "phew/phew/ntp.py": [
+   882,
+   "545b4a22ba2f0098c48329439d09421a2e03b3e47a9a5a0305514f33ef05b9f1"
+  ],
+  "phew/phew/server.py": [
+   10133,
+   "472ae9dcadb2bd6f7d34d2aa92dbfca659e9fa49640b8f8396b2714c61f951de"
+  ],
+  "phew/phew/template.py": [
+   1974,
+   "a512940fd29f6c03fe6a4325b1c7ad0551f94f4e5d8a1120da594c93e344ba21"
+  ],
+  "settings.py": [
+   762,
+   "da27743339bc8152c51b137093ecfc21e2cadc446b4907495eb239572d837f29"
+  ]
+ },
+ "tag": "r1",
+ "version": 1
+}
