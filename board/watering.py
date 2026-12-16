@@ -5,6 +5,7 @@ import enviro
 import water
 
 STATE = "water.json"
+LOCKS = "water_locks.json"   # kept apart, so a lost state file can't clear a lock
 LETTERS = ("A", "B", "C")
 
 
@@ -38,10 +39,25 @@ def exists_marker():
         return False
 
 
+def _write(path, obj):
+    with open(path + ".tmp", "w") as f:
+        ujson.dump(obj, f)
+    os.rename(path + ".tmp", path)
+
+
+def load_locks():
+    try:
+        with open(LOCKS) as f:
+            return ujson.load(f)
+    except Exception:
+        return {}
+
+
 def save(st):
-    with open(STATE + ".tmp", "w") as f:
-        ujson.dump(st, f)
-    os.rename(STATE + ".tmp", STATE)
+    _write(STATE, st)
+    locks = {ch: c["lock"] for ch, c in st["ch"].items() if c.get("state") == "locked"}
+    if locks != load_locks():
+        _write(LOCKS, locks)
     if not exists_marker():
         with open(STATE + ".seen", "w") as f:
             f.write("1")
@@ -54,6 +70,10 @@ def run(reading, minute, now):
     cfg, problems = water.config(user)
     st, lost = load()
     events = []
+    if "cmd_baseline" not in st:  # first run or lost state
+        st = water.baseline(st, cfg, load_locks())
+        test0 = setting("pump_test", None)
+        st["pump_test_id"] = test0.get("id", 0) if isinstance(test0, dict) else 0
     if lost:
         events.append({"channel": None, "action": "alert", "reason": "state_lost: bottle unknown until a refill"})
     if problems:
@@ -98,14 +118,29 @@ def run(reading, minute, now):
     if isinstance(test, dict) and test.get("id", 0) > st.get("pump_test_id", 0) and test.get("channel") in LETTERS:
         st["pump_test_id"] = test["id"]
         secs = test.get("seconds", 10)
-        if enviro.vbus_present and isinstance(secs, (int, float)) and 1 <= secs <= 30:
+        if pump is not None:
+            events.append({"channel": test["channel"], "action": "alert",
+                           "reason": "pump_test postponed: a watering pulse runs this wake"})
+            st["pump_test_id"] = test["id"] - 1  # tried again next wake
+        elif enviro.vbus_present and isinstance(secs, (int, float)) and 1 <= secs <= 30:
             pump = (test["channel"], secs, None)
+            if st["bottle_ml"] is not None:
+                cal = cfg["cal"].get(test["channel"], {})
+                st["bottle_ml"] -= max(0, secs - cal.get("prime_s", 0)) * cal.get("ml_per_s", 0)
             events.append({"channel": test["channel"], "action": "pump_test", "reason": "%s s" % secs,
                            "vsys": reading.get("voltage")})
         else:
             events.append({"channel": test["channel"], "action": "alert",
                            "reason": "pump_test refused: needs USB power and 1-30 s"})
 
+    # keep moisture fields steady between hourly probe reads (HA sensors stay known)
+    last = st.setdefault("last_probe", {})
+    for ch, (status, pct, raw) in probes.items():
+        last[ch] = [status, pct, raw]
+    for ch, v in last.items():
+        reading["moisture_" + ch.lower()] = v[1]
+        reading["moisture_raw_" + ch.lower()] = v[2]
+        reading["probe_" + ch.lower()] = v[0]
     save(st)  # before the pump: a restart mid-pulse must find the cycle recorded
     if pump:
         import ota

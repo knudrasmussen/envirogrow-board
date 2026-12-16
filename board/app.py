@@ -142,7 +142,7 @@ def send(payload, events, water_events=()):
       got = []
       client.set_callback(lambda t, m: got.append(m))
       client.subscribe(topic + "/cmd")
-      client.sock.settimeout(2)
+      client.sock.settimeout(1)
       try:
         client.wait_msg()
       except OSError:
@@ -297,8 +297,9 @@ try:
   st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
   save_state(st)
   nap = setting("fast_minutes", 1) if fast else None
-  if water_wake:  # a watering cycle needs a wake in water_wake minutes
-    nap = water_wake if nap is None else min(nap, water_wake)
+  if water_wake:  # a watering cycle needs a wake in water_wake minutes (never
+    # longer than the normal reading interval: showers still need watching)
+    nap = min(water_wake, nap if nap is not None else setting("reading_frequency", 5))
   enviro.sleep(nap)
 
 except Exception as exc:

@@ -121,6 +121,18 @@ def new_state():
             "last_flush_min": None, "humid_min": 0, "busy": None}
 
 
+def baseline(st, cfg, locks=None):
+    """After a first run or lost state: current ids count as already applied
+    (only a strictly newer refill/reset acts), and remembered locks come back."""
+    st["refill_id"] = cfg["refill_id"]
+    st["reset_id"] = cfg["water_reset_id"]
+    st["cmd_baseline"] = True  # the first retained MQTT command seen is a baseline too
+    for ch, reason in (locks or {}).items():
+        c = _ch(st, ch)
+        c["state"], c["lock"] = "locked", reason
+    return st
+
+
 def _ch(st, ch):
     c = st["ch"].get(ch)
     if c is None:
@@ -165,6 +177,9 @@ def step(st, ctx, probes, cfg):
         st["latest_min"] = m
 
     # --- refill (bottle only) and reset (locks), acted on only when the id grows
+    if st.get("cmd_baseline") and ctx.get("cmd_refill_id") is not None:
+        st["refill_id"] = max(st["refill_id"], ctx["cmd_refill_id"])
+        st["cmd_baseline"] = False
     refill = max(cfg["refill_id"], ctx.get("cmd_refill_id") or 0)
     if refill > st["refill_id"]:
         st["refill_id"] = refill
@@ -205,6 +220,8 @@ def step(st, ctx, probes, cfg):
     if ctx.get("rh") is not None:
         st["humid_min"] = max(0, st["humid_min"] - 5) + (10 if ctx["rh"] > 85 else 0)
 
+    if st["busy"] is not None and st["busy"] not in cfg["channels"]:
+        st["busy"] = None  # its channel was switched off mid-cycle
     for ch in CHANNELS:
         if ch not in cfg["channels"]:
             continue
@@ -260,6 +277,9 @@ def step(st, ctx, probes, cfg):
                     c["day_ml"] += plan[1]
                     c["week_ml"] += plan[1]
                     ev(ch, "dose", "pulse 2/2", ml=plan[1], seconds=plan[0], moisture_before=c["before"])
+                else:
+                    ev(ch, "skip", "pulse 2/2 not given (auto off, battery, bottle or busy)",
+                       moisture_before=c["before"])
                 c["state"], c["at"] = "check", m + cfg["check_minutes"]
                 wake_in = cfg["check_minutes"] if wake_in is None else min(wake_in, cfg["check_minutes"])
                 continue
@@ -344,7 +364,7 @@ def needs_probes(st, cfg, minute, last_read_min, every_min):
     """Read the probes this wake? Hourly, or whenever a cycle is running."""
     if not cfg["channels"]:
         return False
-    if any(c["state"] in ("pulse2", "check") for c in st["ch"].values()):
+    if any(c["state"] in ("pulse2", "check") for ch, c in st["ch"].items() if ch in cfg["channels"]):
         return True
     return last_read_min is None or minute - last_read_min >= every_min or minute < last_read_min
 

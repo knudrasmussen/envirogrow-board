@@ -181,6 +181,25 @@ def test_pulse_capped_and_voltage_scaled():
     assert secs3 == 20 and ml3 < 100  # capped, and logs what it really gave
 
 
+def test_lost_state_does_not_refill_or_unlock():
+    c = cfg(refill_id=3, water_reset_id=2)
+    st = water.baseline(water.new_state(), c, {"A": "flow_fail"})
+    st, ev, pump, _ = run(st, c, 0, 8, 30, 30, cmd_refill_id=7)
+    assert pump is None and st["bottle_ml"] is None and st["ch"]["A"]["state"] == "locked"
+    assert "refill" not in actions(ev)
+    st, ev, pump, _ = run(st, cfg(refill_id=3, water_reset_id=2), 0, 8, 35, 30, cmd_refill_id=8)
+    assert "refill" in actions(ev) and st["ch"]["A"]["state"] == "locked"  # newer refill: bottle only
+
+
+def test_removed_channel_frees_busy():
+    st = full(); c = cfg()
+    st, *_ = run(st, c, 0, 8, 30, 30)
+    assert st["busy"] == "A"
+    c2 = cfg(channels={"B": "p2"}, cal={"B": dict(CAL)})
+    st, ev, pump, _ = water.step(st, ctx(at(0, 8, 40), h=8), {"B": ("ok", 30.0, 38.0)}, c2)
+    assert st["busy"] == "B" and pump is not None
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):
