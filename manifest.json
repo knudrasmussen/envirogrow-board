@@ -5,8 +5,12 @@
    "e18f0f739d98588793aad8eb508d9dc06e8ae84c53734861ce67bfc60b48bd52"
   ],
   "enviro/__init__.py": [
-   22559,
-   "db2db4a0854f7b23f7ced0f6236fb19553b1c79248c3d3961c9f3a4f74f71d07"
+   24168,
+   "2b41b030e69d021e5775a4f064a0335f4db401021d342dffecfc3d00e94e2e9a"
+  ],
+  "enviro/battery.py": [
+   1521,
+   "08774dfe9920e2573ab9a4d00120c4f9a1b5edeeccb5edcb10c001059fa6d711"
   ],
   "enviro/boards/grow.py": [
    3954,
@@ -49,8 +53,8 @@
    "0f7304ac6c2b31dcb0958b8070b7e0e70119cee66fe8741c07fad8ea348fe689"
   ],
   "enviro/destinations/mqtt.py": [
-   1850,
-   "ba396bf9960b5d4931e465898f88d89bbb816c49c35c194a585155c4f73e4ed6"
+   1954,
+   "5728a17625dd3e30bb745dfa1a997402c700b1e4c8a6a5df9d4c23e87f96e2de"
   ],
   "enviro/helpers.py": [
    3226,
@@ -149,8 +153,8 @@
    "dac0d2cd2270ee869fcde037db14ca0eb9ac4bf4a8aa9d4d218684b4577ea104"
   ],
   "enviro/mqttsimple.py": [
-   6635,
-   "f0f7daab0ea14be2db71bbfc808012e4281382dc5d07a2aad9c1814135aea998"
+   6659,
+   "9fde3ab9e223ef27b4981b19b37937e36a7e8d10719f81a3dd7524dcc0c274c1"
   ],
   "enviro/provisioning.py": [
    6858,
@@ -189,8 +193,8 @@
    "a158452d3cee60b2b4fea5699ae2cec6cfb9e4cd0cca1a60a0e88865b1237599"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r10/board/",
- "sig": "1019443ce807d3b83b7faab0f7fff9b2727eff33aa7e741d41421d31308827a1",
- "tag": "r10",
- "version": 10
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r11/board/",
+ "sig": "ac9034791d48ad5edcf5f3909c125c59db98698ceb7bd9c49fcc6fc714ba40b1",
+ "tag": "r11",
+ "version": 11
 }
