@@ -5,8 +5,8 @@
    "e18f0f739d98588793aad8eb508d9dc06e8ae84c53734861ce67bfc60b48bd52"
   ],
   "enviro/__init__.py": [
-   22605,
-   "7772fb974bbea9bbf779dcc151ea960f2f18c935b53e66d0a17fb099464e9e78"
+   22559,
+   "db2db4a0854f7b23f7ced0f6236fb19553b1c79248c3d3961c9f3a4f74f71d07"
   ],
   "enviro/boards/grow.py": [
    3617,
@@ -189,6 +189,6 @@
    "da27743339bc8152c51b137093ecfc21e2cadc446b4907495eb239572d837f29"
   ]
  },
- "tag": "r1",
- "version": 1
+ "tag": "r2",
+ "version": 2
 }
