@@ -31,10 +31,6 @@ sleep(0.5)
 import enviro
 import os
 
-# DELIBERATELY BROKEN TEST RELEASE: hangs forever. The watchdog and rollback must undo this.
-while True:
-  sleep(1)
-
 
 try:
   # initialise enviro
