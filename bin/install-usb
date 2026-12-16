@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Install the board's code over USB: the first install, or a change to the
+protected files (main.py, ota.py) that releases can't touch.
+
+  bin/install-usb          install the current release (board/ must match manifest.json)
+  bin/install-usb --force  install board/ as it is, even if it isn't released yet
+
+Run bin/release first if you changed anything else. Passwords in config.py
+are never shown. If config.py still holds the ordinary settings, they are
+moved out (settings.py takes over) and the updater's lines are added.
+"""
+import json, os, re, subprocess, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import BOARD, OTA_URL, board_files, die, read_manifest, syntax_check
+
+MOVED_TO_SETTINGS = ("reading_frequency", "upload_frequency", "resync_frequency", "auto_water",
+                     "moisture_target_a", "moisture_target_b", "moisture_target_c",
+                     "usb_power_temperature_offset", "log_count")
+
+
+def mp(*args, quiet=True):
+    r = subprocess.run(["uvx", "--quiet", "mpremote", "connect", "auto", *args],
+                       capture_output=True, text=True)
+    if r.returncode:
+        die("mpremote %s failed:\n%s" % (args[0], (r.stderr or r.stdout)[-800:]))
+    return r.stdout
+
+
+force = "--force" in sys.argv
+manifest = read_manifest()
+files = board_files()
+if files != manifest["files"] and not force:
+    die("board/ differs from release %d. Run bin/release first, or use --force." % manifest["version"])
+syntax_check()
+
+print("• connecting to the board")
+# if the updater is running, keep its watchdog fed while we work
+mp("exec", "import sys\nif 'ota' in sys.modules: sys.modules['ota'].hold()")
+
+print("• checking config.py (values stay hidden)")
+with tempfile.TemporaryDirectory() as tmp:
+    cfg_path = os.path.join(tmp, "config.py")
+    mp("cp", ":config.py", cfg_path)
+    os.chmod(cfg_path, 0o600)
+    text = open(cfg_path).read()
+    if "ota_url" not in text:
+        keep = [line for line in text.splitlines()
+                if not re.match(r"\s*(%s)\s*=" % "|".join(MOVED_TO_SETTINGS), line)]
+        keep += ["", "# over-the-air updates (only changeable by USB)",
+                 "ota_enabled = True", "ota_url = %r" % OTA_URL, ""]
+        new = "\n".join(keep)
+        compile(new, "config.py", "exec")
+        with open(cfg_path, "w") as f:
+            f.write(new)
+        mp("cp", cfg_path, ":config.py")
+        print("  moved ordinary settings to settings.py; added the updater lines")
+    else:
+        print("  already set up")
+
+print("• copying code (only changed files are sent)")
+os.chdir(BOARD)
+names = sorted(n for n in os.listdir(".") if not n.startswith(".") and n != "__pycache__")
+mp("cp", "-r", *names, ":")
+
+print("• recording what's installed")
+with tempfile.TemporaryDirectory() as tmp:
+    m = dict(manifest)
+    m["files"] = files
+    if force and files != manifest["files"]:
+        m["version"] = 0  # unreleased code: any release will replace it
+    mpath = os.path.join(tmp, "manifest.json")
+    json.dump(m, open(mpath, "w"))
+    spath = os.path.join(tmp, "state.json")
+    json.dump({"status": "ok", "boots": 0, "bad": [], "last_check": 0,
+               "last": "installed by USB (release %d)" % m["version"]}, open(spath, "w"))
+    mp("exec", "import os\ntry: os.mkdir('ota')\nexcept OSError: pass\n"
+               "for f in ('ota/candidate.json',):\n  try: os.remove(f)\n  except OSError: pass")
+    mp("cp", mpath, ":ota/manifest.json", "+", "cp", spath, ":ota/state.json")
+
+print("• restarting the board")
+mp("reset")
+print("✓ installed release %d by USB" % m["version"])
