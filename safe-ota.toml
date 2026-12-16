@@ -3,3 +3,4 @@ board_dir = "board"
 repo = "knudrasmussen/envirogrow-board"
 branch = "main"
 protect = ["config.py"]   # board only: Wi-Fi + MQTT logins, ota_url, ota_enabled
+signed = true            # releases must be signed; the board refuses unsigned ones

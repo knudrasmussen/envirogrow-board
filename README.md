@@ -10,6 +10,9 @@ Code for a Pimoroni Enviro Grow (Pico W), based on
   A good MQTT upload is what proves a new release works.
 - `board/settings.py` holds ordinary settings and travels with releases.
   `config.py` (board only, never in git) holds the logins, `ota_url` and `ota_enabled`.
+- **Releases are signed.** `bin/release` reads the key from Doppler (`home`/`dev_personal`
+  `ENVIROGROW_OTA_KEY`); the board holds the same key as `ota_key` in `config.py` and refuses
+  anything unsigned or signed with another key.
 - Each MQTT reading carries `ota_version` and `ota_status`.
 
 ## Commands
