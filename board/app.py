@@ -1,103 +1,205 @@
-# Enviro - wireless environmental monitoring and logging
+# app.py - Enviro's program for bathroom-pothos (started by main.py).
 #
-# On first run Enviro will go into provisioning mode where it appears
-# as a wireless access point called "Enviro <board type> Setup". Connect
-# to the access point with your phone, tablet or laptop and follow the
-# on screen instructions.
-#
-# The provisioning process will generate a `config.py` file which 
-# contains settings like your wifi username/password, how often you
-# want to log data, and where to upload your data once it is collected.
-#
-# You can use enviro out of the box with the options that we supply
-# or alternatively you can create your own firmware that behaves how
-# you want it to - please share your setups with us! :-)
-#
-# Need help? check out https://pimoroni.com/enviro-guide
-#
-# Happy data hoarding folks,
-#
-#   - the Pimoroni pirate crew
-
-# uncomment the below two lines to change the amount of logging enviro will do
-# from phew import logging
-# logging.disable_logging_types(logging.LOG_DEBUG)
-
-# Issue #117 where neeed to sleep on startup otherwis emight not boot
+# Every wake: read the sensors with Wi-Fi OFF and keep the reading on the
+# board. Go online only when it matters:
+#   - a shower or condensation risk starts or ends (shower.py): send at once,
+#     then every reading while it lasts;
+#   - the heartbeat is due (settings.heartbeat_minutes): send everything kept;
+#   - a new release is on trial: send every wake, so it can prove itself.
+# MQTT topics:
+#   enviro/<nickname>          latest reading, retained (as before, plus new fields)
+#   enviro/<nickname>/history  the kept readings, in batches of up to 30
+#   enviro/<nickname>/event    shower_start/shower_end/condensation_risk/condensation_clear
 from time import sleep
-sleep(0.5)
+sleep(0.5)  # Enviro issue #117
 
-# import enviro firmware, this will trigger provisioning if needed
 import enviro
-import os
+import os, ujson
+
+MINUTES = "minutes.txt"       # kept readings, one JSON object a line
+OLDER = "minutes.old"         # when MINUTES gets big it moves here (one generation)
+STATE = "detect.json"         # detector state + when we last went online
+MAX_BYTES = 60000             # ~400 readings a file, so ~13 h kept at most
+BATCH = 30
+
+
+def setting(name, default):
+  try:
+    import settings
+    return getattr(settings, name, default)
+  except Exception:
+    return default
+
+
+def load_state():
+  import shower
+  try:
+    with open(STATE) as f:
+      st = ujson.load(f)
+    if "recent" in st:
+      return st
+  except Exception:
+    pass
+  st = shower.new_state()
+  st["last_upload"] = None
+  return st
+
+
+def save_state(st):
+  with open(STATE + ".tmp", "w") as f:
+    ujson.dump(st, f)
+  os.rename(STATE + ".tmp", STATE)
+
+
+def size(path):
+  try:
+    return os.stat(path)[6]
+  except OSError:
+    return 0
+
+
+def keep(row):
+  if size(MINUTES) > MAX_BYTES:
+    os.rename(MINUTES, OLDER)  # replaces the older generation, if any
+  with open(MINUTES, "a") as f:
+    f.write(ujson.dumps(row) + "\n")
+
+
+def batches():
+  # streams the kept readings, oldest first, BATCH at a time (little RAM)
+  for path in (OLDER, MINUTES):
+    try:
+      f = open(path)
+    except OSError:
+      continue
+    rows = []
+    with f:
+      for line in f:
+        line = line.strip()
+        if line:
+          try:
+            rows.append(ujson.loads(line))
+          except ValueError:
+            continue  # a line cut short by a power loss
+        if len(rows) >= BATCH:
+          yield rows
+          rows = []
+    if rows:
+      yield rows
+
+
+def forget_kept():
+  for path in (OLDER, MINUTES):
+    try:
+      os.remove(path)
+    except OSError:
+      pass
+
+
+def on_trial():
+  try:
+    import ota
+    return ota.load_state()["status"] == "trial"
+  except Exception:
+    return False
+
+
+def send(payload, events):
+  """One Wi-Fi + MQTT session for everything. True if it all went."""
+  import config, ota
+  from enviro.mqttsimple import MQTTClient
+  if not enviro.connect_to_wifi():
+    return False
+  topic = "enviro/" + config.nickname
+  ok = False
+  client = None
+  try:
+    payload["readings"]["wifi_rssi"] = enviro.wifi_rssi
+    client = MQTTClient(payload["uid"], config.mqtt_broker_address,
+                        user=config.mqtt_broker_username, password=config.mqtt_broker_password,
+                        keepalive=60)
+    client.connect()
+    r = payload["readings"]
+    for name, trigger in events:
+      client.publish(topic + "/event", ujson.dumps({
+        "event": name, "trigger": trigger, "timestamp": payload["timestamp"],
+        "temperature": r.get("temperature"), "humidity": r.get("humidity"),
+        "dew_point": r.get("dew_point"), "spread": r.get("spread")}))
+    for rows in batches():
+      ota.set_deadline(120)  # per batch, so a long backlog can't trip the watchdog
+      client.publish(topic + "/history", ujson.dumps({
+        "nickname": config.nickname, "uid": payload["uid"], "sent": payload["timestamp"],
+        "readings": rows}))
+    client.publish(topic, ujson.dumps(payload), retain=True)
+    ok = True
+  except Exception as e:
+    enviro.logging.error(f"! upload failed: {e}")
+  finally:
+    try:
+      if client:
+        client.disconnect()
+    except Exception:
+      pass
+    try:
+      import network
+      wlan = network.WLAN(network.STA_IF)
+      wlan.disconnect()
+      wlan.active(False)
+    except Exception:
+      pass
+  return ok
 
 
 try:
-  # initialise enviro
   enviro.startup()
 
-  # if the clock isn't set...
   if not enviro.is_clock_set():
     enviro.logging.info("> clock not set, synchronise from ntp server")
     if not enviro.sync_clock_from_ntp():
-      # failed to talk to ntp server go back to sleep for another cycle
-      enviro.halt("! failed to synchronise clock")  
+      enviro.halt("! failed to synchronise clock")
 
-  # check disk space...
-  if enviro.low_disk_space():
-    # less than 10% of diskspace left, this probably means cached results
-    # are not getting uploaded so warn the user and halt with an error
-    
-    # Issue #126 to try and upload if disk space is low
-    # is an upload destination set?
-    if enviro.config.destination:
-      enviro.logging.error("! low disk space. Attempting to upload file(s)")
+  import shower, config, ota
+  from enviro import helpers
 
-      # if we have enough cached uploads...
-      enviro.logging.info(f"> {enviro.cached_upload_count()} cache file(s) need uploading")
-      if not enviro.upload_readings():
-        enviro.halt("! reading upload failed")
-    else:
-      # no destination so go to sleep
-      enviro.halt("! low disk space")
+  reading = enviro.get_sensor_readings()  # includes voltage, last_wake_end, ota fields
+  now = helpers.datetime_string()
+  minute = helpers.timestamp(now) // 60
 
-  # TODO this seems to be useful to keep around?
-  filesystem_stats = os.statvfs(".")
-  enviro.logging.debug(f"> {filesystem_stats[3]} blocks free out of {filesystem_stats[2]}")
+  st = load_state()
+  cfg = {k: setting(k, v) for k, v in shower.DEFAULTS.items()}
+  st, events, dp, spread = shower.step(st, minute, reading.get("temperature"), reading.get("humidity"), cfg)
+  reading["dew_point"] = None if dp is None else round(dp, 2)
+  reading["spread"] = None if spread is None else round(spread, 2)
+  reading["event"] = shower.event_name(st)
 
-  # TODO should the board auto take a reading when the timer has been set, or wait for the time?
-  # take a reading from the onboard sensors
-  enviro.logging.debug(f"> taking new reading")
-  reading = enviro.get_sensor_readings()
+  keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
+        "pressure": reading.get("pressure"), "luminance": reading.get("luminance"),
+        "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage")})
 
-  # here you can customise the sensor readings by adding extra information
-  # or removing readings that you don't want, for example:
-  # 
-  #   del readings["temperature"]        # remove the temperature reading
-  #
-  #   readings["custom"] = my_reading()  # add my custom reading value
+  last = st.get("last_upload")
+  heartbeat = setting("heartbeat_minutes", 30)
+  due = last is None or minute - last >= heartbeat or minute < last
+  happening = bool(events) or reading["event"] != "none"
 
-  # is an upload destination set?
-  if enviro.config.destination:
-    # if so cache this reading for upload later
-    enviro.logging.debug(f"> caching reading for upload")
-    enviro.cache_upload(reading)
+  if happening or due or on_trial():
+    for e in events:
+      enviro.logging.info(f"> event: {e[0]} ({e[1]})")
+    payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
+               "model": enviro.model, "uid": helpers.uid()}
+    ota.set_deadline(120)
+    if send(payload, events):
+      st["last_upload"] = minute
+      forget_kept()
+      try:
+        ota.proven()  # readings left the board: this release works
+      except Exception as e:
+        enviro.logging.error(f"! proven failed: {e}")
+    elif not happening:
+      st["last_upload"] = minute  # quiet: retry at the next heartbeat, not every minute
+    ota.set_deadline(ota.awake_limit_s)
 
-    # if we have enough cached uploads...
-    if enviro.is_upload_needed():
-      enviro.logging.info(f"> {enviro.cached_upload_count()} cache file(s) need uploading")
-      if not enviro.upload_readings():
-        enviro.halt("! reading upload failed")
-    else:
-      enviro.logging.info(f"> {enviro.cached_upload_count()} cache file(s) not being uploaded. Waiting until there are {enviro.config.upload_frequency} file(s)")
-  else:
-    # otherwise save reading to local csv file (look in "/readings")
-    enviro.logging.debug(f"> saving reading locally")
-    enviro.save_reading(reading)
-
-  # go to sleep until our next scheduled reading
+  save_state(st)
   enviro.sleep()
 
-# handle any unexpected exception that has occurred
 except Exception as exc:
   enviro.exception(exc)

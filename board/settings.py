@@ -2,8 +2,23 @@
 # with the next release. Passwords and network addresses stay in config.py
 # on the board and never go to GitHub.
 
-# how often to take a reading, in minutes
-reading_frequency = 5
+# how often to wake and take a reading, in minutes (Wi-Fi stays off)
+reading_frequency = 1
+
+# go online at least this often (minutes) with every reading kept since;
+# showers and condensation risk go out at once whatever this says
+heartbeat_minutes = 30
+
+# shower / condensation detection (see shower.py)
+shower_rise_rh = 8.0             # %RH rise within shower_lookback_min = shower
+shower_lookback_min = 4
+shower_end_margin_rh = 5.0       # over when back within this of where it started
+shower_max_min = 120
+condensation_spread = 3.0        # air temp - dew point below this (°C) = risk
+condensation_clear_spread = 4.0
+projection_spread = 1.0          # ... or the trend reaches this spread
+projection_min = 10              # ... within this many minutes
+projection_points = 5
 
 # upload after this many readings (1 = every reading)
 upload_frequency = 1
