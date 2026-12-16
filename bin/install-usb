@@ -73,9 +73,9 @@ with tempfile.TemporaryDirectory() as tmp:
     spath = os.path.join(tmp, "state.json")
     json.dump({"status": "ok", "boots": 0, "bad": [], "last_check": 0,
                "last": "installed by USB (release %d)" % m["version"]}, open(spath, "w"))
-    mp("exec", "import os\ntry: os.mkdir('ota')\nexcept OSError: pass\n"
-               "for f in ('ota/candidate.json',):\n  try: os.remove(f)\n  except OSError: pass")
-    mp("cp", mpath, ":ota/manifest.json", "+", "cp", spath, ":ota/state.json")
+    mp("exec", "import os\ntry: os.mkdir('ota-data')\nexcept OSError: pass\n"
+               "for f in ('ota-data/candidate.json',):\n  try: os.remove(f)\n  except OSError: pass")
+    mp("cp", mpath, ":ota-data/manifest.json", "+", "cp", spath, ":ota-data/state.json")
 
 print("• restarting the board")
 mp("reset")

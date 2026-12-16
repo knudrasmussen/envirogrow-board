@@ -142,7 +142,7 @@ class OtaTest(unittest.TestCase):
         self.assertEqual(ota.load_state()["status"], "ok")
 
     def test_refuses_to_touch_protected_files(self):
-        for p in ("ota.py", "main.py", "config.py", "ota/state.json", "../x.py", "/x.py", "uploads/a.json"):
+        for p in ("ota.py", "main.py", "config.py", "ota-data/state.json", "../x.py", "/x.py", "uploads/a.json"):
             self.publish(2, {p: b"evil\n"})
             ota.save_state(dict(ota.load_state(), last_check=0))
             self.assertIn("may not touch", ota.check_for_update(self.cfg), p)

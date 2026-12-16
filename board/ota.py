@@ -9,7 +9,7 @@ import os, json, time, binascii, hashlib
 
 UPDATER_VERSION = 1
 
-DIR = "ota"
+DIR = "ota-data"  # not "ota": a folder of that name would shadow ota.py
 STATE = DIR + "/state.json"
 CURRENT = DIR + "/manifest.json"     # the release that's installed and proven good
 CANDIDATE = DIR + "/candidate.json"  # a new release on trial
@@ -24,7 +24,7 @@ UPDATE_LIMIT_S = 420     # downloading a release
 MIN_FREE_BYTES = 64 * 1024
 
 PROTECTED = ("main.py", "ota.py", "config.py")
-DATA = ("ota/", "uploads/", "readings/", "log.txt", "last_time.txt",
+DATA = ("ota-data/", "uploads/", "readings/", "log.txt", "last_time.txt",
         "sync_time.txt", "reattempt_upload.txt", "ca.crt")
 
 
