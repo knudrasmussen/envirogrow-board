@@ -26,4 +26,9 @@ Code for a Pimoroni Enviro Grow (Pico W), based on
     bin/install-usb       # first install, or main.py/ota.py changes (board on USB)
     python3 -m unittest discover -s tests
 
+## Talking to the board over USB
+Always use `mpremote connect auto resume ...`. Without `resume`, mpremote soft-resets the board,
+the watchdog stops being fed, and the board restarts 8 s later (safe, but it cuts long jobs short).
+To keep it still for a long session: `mpremote resume exec "import ota; ota.hold()"`, then `mpremote reset` when done.
+
 Licence: MIT (Enviro's, see LICENSE).
