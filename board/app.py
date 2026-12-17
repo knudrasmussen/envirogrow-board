@@ -40,7 +40,7 @@ CLOCK_FIX_ID = [None]  # event id reserved for a clock_fixed event this wake
 def shift_minutes(st, d):
   """The clock jumped by d minutes: move every stored minute with it, so timers
   (fast mode, heartbeat, events, watering) keep their real length."""
-  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at"):
+  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at", "damp_since", "near_since"):
     if isinstance(st.get(k), int):
       st[k] += d
   if st.get("recent"):
@@ -159,7 +159,7 @@ SEND_MS = {}
 def new_event(st, name, trigger, when, extras=None):
   """[name, trigger, when, extras] with a per-board id that survives retries,
   so HA can drop a resent duplicate."""
-  st["seq"] = st.get("seq", 0) + 1
+  st["seq"] = st["seq"] + 1
   x = dict(extras or {})
   x["id"] = st["seq"]
   return [name, trigger, when, x]
@@ -295,6 +295,9 @@ try:
   reading["spread"] = None if spread is None else round(spread, 2)
   reading["event"] = shower.event_name(st)
   rule_events = []
+  reading["humid"] = reading["mould_risk"] = False
+  if "seq" not in st:  # a lost state file mustn't restart ids below ones HA has seen
+    st["seq"] = minute * 10
   try:
     import rules
     rcfg = {k: setting(k, v) for k, v in rules.DEFAULTS.items()}
@@ -332,7 +335,13 @@ try:
     st["event_since"] = minute
   long_event = st.get("event_since") is not None and \
     minute - st["event_since"] >= setting("event_fast_max_min", 60)
-  if long_event:
+  # air sitting just above its dew point (no event yet) gets the same 60-min cap,
+  # or a room at ~80 % would mean a wake every minute for as long as it stays there
+  if not near:
+    st["near_since"] = None
+  elif st.get("near_since") is None:
+    st["near_since"] = minute
+  if long_event or (near and minute - st["near_since"] >= setting("event_fast_max_min", 60)):
     near = False
   if rise or near or (reading["event"] != "none" and not long_event):
     st["fast_until"] = minute + setting("fast_calm_minutes", 10)
@@ -368,18 +377,27 @@ try:
       or (update_due(0, False) and minute - last >= 60)
   ongoing = reading["event"] != "none" and not long_event
   # humid spell / mould risk (owner's requirement): check in regularly for as long as it lasts
+  # only on a trustworthy reading: a dead or stuck sensor mustn't hold the board in check-ins
   rs = st.get("rules") or {}
-  damp = "mould_risk" if rs.get("mould") else ("humid" if rs.get("humid") else None)
+  damp = None
+  if reading.get("humidity") is not None and not rs.get("stuck"):
+    damp = "mould_risk" if rs.get("mould") else ("humid" if rs.get("humid") else None)
+  if not damp:
+    st["damp_since"] = None
+  elif st.get("damp_since") is None:
+    st["damp_since"] = minute
   every = setting("event_upload_minutes", 5) if ongoing else setting("humid_update_minutes", 10)
-  v = reading.get("voltage")
-  if damp and not ongoing and v is not None and v < setting("battery_low_v", 3.9):
-    every = max(every, 30)  # low battery: humid check-ins every 30 min, so a damp week can't flatten it
+  if damp and not ongoing:
+    # every 10 min for the first hour, then every 30 (a winter bathroom can stay humid for days)
+    if minute - st["damp_since"] >= setting("humid_fast_max_min", 60):
+      every = max(every, setting("humid_slow_minutes", 30))
+    v = reading.get("voltage")
+    if v is not None and v < setting("battery_low_v", 3.9):
+      every = max(every, 60)  # low battery: hourly, so a damp week can't flatten it
   # events not yet sent (a failed upload) go out with the next one
   pending = st.get("pending_events") or []
   fresh = [new_event(st, e[0], e[1], now) for e in events] + \
     [new_event(st, e[0], e[1], now, e[2]) for e in rule_events]
-  CLOCK_FIX_ID[0] = st.get("seq", 0) + 1  # reserved in case the clock gets fixed this wake
-  st["seq"] = CLOCK_FIX_ID[0]
   events = (pending + fresh)[-10:]
   st["pending_events"] = events
   last_ev = st.get("last_event_upload")
@@ -397,6 +415,7 @@ try:
     if (ongoing or damp) and not fresh and retry_ok:  # the regular check-in during a spell
       state = reading["event"] if ongoing else damp
       events = events + [new_event(st, "event_update", state, now, {"state": state})]
+    CLOCK_FIX_ID[0] = new_event(st, "", "", now)[3]["id"]  # reserved last: ids rise in publish order
     for e in events:
       enviro.logging.info(f"> event: {e[0]} ({e[1]})")
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
@@ -418,7 +437,9 @@ try:
         ota.proven()  # readings left the board: this release works
       except Exception as e:
         enviro.logging.error(f"! proven failed: {e}")
-    elif not happening:
+    elif happening:
+      st["hb_retry_at"] = None  # a failed event upload: its own back-off retries (one clock, not two)
+    else:
       # a failed heartbeat: try again in 5, 10, 20, 40, then every 60 min, not after
       # another 6.5 h (one Wi-Fi blip mustn't mean 13 h of silence)
       st["hb_retry_at"] = minute + min(5 * 2 ** (st["fails"] - 1), 60)

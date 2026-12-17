@@ -11,7 +11,7 @@ DEFAULTS = {
     "dip_min": 10,           # ... ignoring dips shorter than this
     "battery_low_v": 3.9,    # as the board reads VSYS (reads ~10 % high on AAs)
     "battery_critical_v": 3.6,
-    "stuck_min": 120,        # sensor_fault: temperature and RH both unchanged this long
+    "stuck_min": 120,        # sensor_fault: temperature, RH and pressure all unchanged this long
 }
 
 
@@ -72,13 +72,13 @@ def step(rs, minute, reading, cfg):
             ev.append(("sensor_fault", "temperature/RH read failed",
                        {"sensor": "bme280", "detail": "read failed"}))
     else:
-        if rs.get("tr") == [t, rh]:
+        if rs.get("tr") == [t, rh, reading.get("pressure")]:
             if minute - rs["tr_since"] >= cfg["stuck_min"] and not rs.get("stuck"):
                 rs["stuck"] = True
                 ev.append(("sensor_fault", "unchanged for %d min" % (minute - rs["tr_since"]),
                            {"sensor": "bme280", "detail": "stuck at %s C %s %%" % (t, rh)}))
         else:
-            rs["tr"], rs["tr_since"], rs["stuck"] = [t, rh], minute, False
+            rs["tr"], rs["tr_since"], rs["stuck"] = [t, rh, reading.get("pressure")], minute, False
 
     # updates: report a release proving itself, or being undone
     status = reading.get("ota_status") or ""

@@ -14,16 +14,20 @@ they don't know: fields get added, never renamed or removed without a note here.
 ## When the board goes online (new in r16)
 - **At once** for an event (below).
 - **Every 5 min while a shower or condensation risk lasts** (`event_update`), up to 60 min per episode.
-- **Every 10 min for as long as the room is humid or at mould risk** (`event_update`, from
-  `humid_start` to `humid_end`), every 30 min if the battery is low.
-- **Heartbeat every 6 h**, on the same wake as the update check (Wi-Fi is up then anyway),
+- **While the room is humid or at mould risk** (`event_update`, from `humid_start` to
+  `humid_end`): every 10 min for the first hour, then every 30 min (hourly if the battery is
+  low). Paused while the RH reading is missing or stuck (`sensor_fault` says so).
+- **Heartbeat every 6 h**, on the same wake as the update check (one wake instead of two),
   390 min at the latest. A failed heartbeat is retried after 5, 10, 20, 40 min, then hourly.
-  **Longest normal silence: 6 h 5 min** after one failed attempt; an HA expiry of 8 h covers
-  a ~2 h network outage before it alarms.
+  **Longest normal silence: about 6 h 35 min** (an event upload just before the update check
+  pushes the heartbeat to 390 min, plus one failed try). An HA expiry of 8 h covers it.
+  **Watch for any message on the retained topic, not for `reason: "heartbeat"`**: during a
+  humid spell every upload says `reason: "event"`.
 - **Failed event uploads** are retried after 5, 10, 20 … min, up to the heartbeat interval.
 - **Every wake while a new release is on trial** (about 1 hour after an update).
 - No other uploads: the routine 30-min upload is gone. Readings are still taken every
-  5 min (every 1 min when the air is changing fast) and sent as history at the next upload.
+  5 min (every 1 min when the air is changing fast, for an hour at most) and sent as history
+  at the next upload.
 
 ## 1. `enviro/<n>`: latest reading (retained, QoS 1)
 Sent on every upload. With report by exception it can be up to 6 h old: look at `timestamp`.
@@ -46,7 +50,8 @@ Sent on every upload. With report by exception it can be up to 6 h old: look at 
   `null` with under 2.5 h of samples (e.g. after a restart).
 - `event`: the state right now: `none` | `shower` | `condensation`.
 - `humid`, `mould_risk` (new in r16): the humid-spell and mould-risk states right now (true between
-  the `_start` and `_end` events). Retained, so HA can catch up after its own restart.
+  the `_start` and `_end` events). Retained, so HA can catch up after its own restart. Always
+  present (false if the board could not work them out).
 - `ota_version`, `ota_status`: the running release. HA can tell r16+ (events) from older releases.
 - `spread`: temperature minus dew point. Small = condensation on cold surfaces.
 - `voltage`: VSYS as the board reads it (reads about 10 % high on AAs; see `vsys_scale`).
@@ -72,10 +77,13 @@ Common fields on every event:
  "id": 1234, "age_s": 0}
 ```
 `trigger` is human-readable text: don't parse it. `timestamp` is when the board saw it.
-`id` (new in r16): rises by one per event on this board and stays the same when an event is
-resent after a failed upload. **Drop an event whose `id` you've already seen** (ids can skip;
-they restart from 1 only if the board's state file is lost). `age_s` (new in r16): seconds between
-`timestamp` and this upload. Over a few seconds = it was held back by a failed upload.
+`id` (new in r16): rises with every event on this board, in the order they are published,
+and stays the same when an event is resent after a failed upload. **Drop an event whose `id` is
+not above the last one seen** (ids skip numbers). If the board loses its state file it restarts
+ids from its clock (minutes × 10), which is above any id it has used. `age_s` (new in r16):
+seconds between `timestamp` and this upload. Over a few seconds = it was held back by a failed
+upload. It is left out if the board couldn't work it out: treat missing as unknown.
+If more than 10 events pile up during an outage, the oldest are dropped.
 The broker acknowledges each event (QoS 1); if any isn't acknowledged, the whole upload counts as
 failed and every event in it is resent with the same id.
 
@@ -85,7 +93,7 @@ failed and every event in it is resent with the same id.
 | `shower_end` | RH back near its pre-shower level, or 120 min passed | |
 | `condensation_risk` | spread < 3 °C, or projected to drop under 1 °C within 10 min | |
 | `condensation_clear` | spread back ≥ 4 °C | |
-| `event_update` (new in r16) | every 5 min during a shower or condensation risk (≤ 60 min); every 10 min for as long as the room is humid or at mould risk (every 30 min when the battery is low) | `state`: `shower` \| `condensation` \| `humid` \| `mould_risk` |
+| `event_update` (new in r16) | every 5 min during a shower or condensation risk (≤ 60 min); while humid or at mould risk: every 10 min for the first hour, then every 30 (hourly on a low battery) | `state`: `shower` \| `condensation` \| `humid` \| `mould_risk` |
 | `humid_start` (new in r16) | RH ≥ 70 % for 30 min | |
 | `humid_end` (new in r16) | RH < 65 % for 30 min after a `humid_start` | `minutes`: length of the spell |
 | `mould_risk_start` (new in r16) | RH ≥ 70 % for 3 h in a row (dips under 10 min ignored) | `minutes` |

@@ -13,6 +13,7 @@ broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
 sensor_dead = [False]
+sensor_stuck = [False]
 qos_seen = []
 trial = ["ok"]
 next_sleep = [None]
@@ -64,7 +65,7 @@ def fake_modules():
     enviro.startup = lambda: None
     enviro.is_clock_set = lambda: True
     enviro.connect_to_wifi = lambda: True
-    enviro.get_sensor_readings = lambda: {"temperature": None if sensor_dead[0] else 21.0 + (clock[0] % 3) * 0.1,
+    enviro.get_sensor_readings = lambda: {"temperature": None if sensor_dead[0] else 21.0 + (0 if sensor_stuck[0] else (clock[0] % 3) * 0.1),
                                           "humidity": None if sensor_dead[0] else humidity[0],
                                           "pressure": None if sensor_dead[0] else 1006.0,
                                           "luminance": 3.0, "moisture_a": None, "voltage": 4.4,
@@ -234,8 +235,9 @@ def main():
     assert next_sleep[0] is None, "still in fast mode after 4 h of damp"
     late = [p for p in published if p[0] == "enviro/bathroom-pothos"
             and p[1]["timestamp"] >= "2026-12-16T%02d:%02d" % ((t0 + 120) // 60 % 24, (t0 + 120) % 60)]
-    # owner's requirement (r16): while humid / at mould risk, a check-in every 10 min, all along
-    assert 10 <= len(late) <= 14, len(late)
+    # owner's requirement (r16): while humid / at mould risk, check in regularly;
+    # round 3: every 10 min for the first hour, then every 30
+    assert 3 <= len(late) <= 6, len(late)
     upd = [p[1] for p in published if p[0].endswith("/event") and p[1]["event"] == "event_update"
            and p[1]["timestamp"] >= late[0][1]["timestamp"]]
     assert upd and all(u["state"] in ("humid", "mould_risk") for u in upd), upd[:2]
@@ -435,6 +437,61 @@ def main():
     assert len(set(ids)) == len(ids)
     r = [p[1] for p in published if p[0] == "enviro/bathroom-pothos"][-1]["readings"]
     assert "humid" in r and "mould_risk" in r and "ota_version" in r
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 15. round 3: a humid winter day: check-ins every 10 min for the first hour, then every 30
+    published.clear()
+    humidity[0] = 72
+    t0 = clock[0]
+    while clock[0] < t0 + 8 * 60:
+        wake()
+    ups = [p[1] for p in published if p[0].endswith("/event") and p[1]["event"] == "event_update"]
+    mins = [int(u["timestamp"][11:13]) * 60 + int(u["timestamp"][14:16]) for u in ups]
+    gaps = [(b - a) % 1440 for a, b in zip(mins, mins[1:])]
+    assert gaps and gaps[0] <= 10 and gaps[-1] >= 30, gaps
+    assert all(g >= 30 for g in gaps[-8:]) and len(ups) <= 26, (len(ups), gaps)  # not 48 in 8 h
+
+    # 16. round 3: the sensor sticks during the spell: the check-ins stop, the heartbeat stays
+    sensor_stuck[0] = True
+    for _ in range(40):  # stuck_min (120) passes
+        wake()
+    published.clear()
+    for _ in range(36):  # 3 h more
+        wake()
+    ups = [p for p in published if p[0].endswith("/event") and p[1]["event"] == "event_update"]
+    assert ups == [], len(ups)
+    sensor_stuck[0] = False
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 18. Gemini: air just above its dew point but no event (spread 3-4 C): fast mode
+    #     stops after an hour, not a wake every minute for ever
+    humidity[0] = 70.0
+    t0 = clock[0]
+    while clock[0] < t0 + 360:  # creeps up to 79 % (spread ~3.8) over 3 h: no event ever starts
+        humidity[0] = min(79.0, 70.0 + (clock[0] - t0) * 0.05)
+        wake()
+    assert json.load(open("detect.json")).get("event_since") is None  # really no event
+    assert next_sleep[0] is None, "still waking every minute after 6 h just above dew point"
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 17. round 3: clock_fixed gets the highest id of its upload (HA keeps "drop id <= last seen")
+    published.clear()
+    humidity[0] = 72
+    for _ in range(14):
+        wake()
+    ntp_ahead_min[0] = 3
+    while not any(p[0].endswith("/event") and p[1]["event"] == "clock_fixed" for p in published):
+        wake()
+    ntp_ahead_min[0] = None
+    ev = [p[1] for p in published if p[0].endswith("/event")]
+    assert ev[-1]["event"] == "clock_fixed" and ev[-1]["id"] == max(e["id"] for e in ev), \
+        [(e["event"], e["id"]) for e in ev]
     humidity[0] = 55
     for _ in range(40):
         wake()
