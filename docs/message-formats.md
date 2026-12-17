@@ -16,17 +16,17 @@ they don't know: fields get added, never renamed or removed without a note here.
 - **Every 5 min while a shower or condensation risk lasts** (`event_update`), up to 60 min per episode.
 - **While the room is humid or at mould risk** (`event_update`, from `humid_start` to
   `humid_end`): every 10 min for the first hour, then every 30 min (hourly if the battery is
-  low). Paused while the RH reading is missing or stuck (`sensor_fault` says so).
+  low). Paused while the RH reading is missing or stuck (`sensor_fault` says so); `humid` and
+  `mould_risk` then keep their last value until good readings return.
 - **Heartbeat every 6 h**, on the same wake as the update check (one wake instead of two),
-  390 min at the latest. A failed heartbeat is retried after 5, 10, 20, 40 min, then hourly.
+  390 min at the latest. A failed heartbeat is retried as below.
   **Longest normal silence: about 6 h 35 min** (an event upload just before the update check
   pushes the heartbeat to 390 min, plus one failed try). An HA expiry of 8 h covers it.
   **Watch for any message on the retained topic, not for `reason: "heartbeat"`**: during a
   humid spell every upload says `reason: "event"`.
-- **Failed event uploads** are retried with a doubling wait, up to the heartbeat interval:
-  10, 20, 40 … min during a shower or condensation risk; 20, 40, 80 … in the first hour of a
-  humid spell; 60, 120, 240, 390 after it (120, 240, 390 on a low battery). The heartbeat
-  waits for the same retry, so an outage costs one Wi-Fi join per retry, not two.
+- **Any failed upload** is retried after 5, 10, 20, 40 min, then hourly, carrying everything
+  still waiting. One Wi-Fi join per retry. After an outage of any length the board is back
+  within about an hour of the network returning.
 - **Every wake while a new release is on trial** (about 1 hour after an update).
 - No other uploads: the routine 30-min upload is gone. Readings are still taken every
   5 min (every 1 min when the air is changing fast, for an hour at most) and sent as history

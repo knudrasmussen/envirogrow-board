@@ -255,7 +255,7 @@ def main():
         wake()
     broker_up[0] = True
     humidity[0] = 92
-    for _ in range(8):
+    for _ in range(15):  # the retries run 5, 10, 20 ... min apart
         wake()
     ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
     assert "shower_start" in ev, ev
@@ -374,7 +374,7 @@ def main():
         wake()
         if json.load(open("detect.json")).get("fails", 0) > before:
             tries += 1
-    assert 3 <= tries <= 6, tries  # 5, 10, 20, 40, 80, 160 min apart -> ~6, not 60
+    assert 3 <= tries <= 9, tries  # 5, 10, 20, 40, then hourly (round 5) -> ~8, not 60
     broker_up[0] = True
     while not any(p[0].endswith("/event") for p in published) and clock[0] < t0 + 1000:
         wake()
@@ -506,6 +506,56 @@ def main():
     assert json.load(open("detect.json")).get("event_since") is None  # really no event
     assert n < 120, n  # 1-min wakes would be ~360
     humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 21. round 5: a long outage in a humid room: back within the hour once the network
+    #     returns (not 6.5 h), and one Wi-Fi join per retry
+    humidity[0] = 75
+    for _ in range(80):
+        wake()
+    joins = [0]
+    broker_up[0] = False
+    t0 = clock[0]
+    while clock[0] < t0 + 10 * 60:
+        before = json.load(open("detect.json")).get("fails", 0)
+        wake()
+        if json.load(open("detect.json")).get("fails", 0) > before:
+            joins[0] += 1
+    assert joins[0] <= 20, joins[0]  # about hourly, not every 10 or 30 min
+    broker_up[0] = True
+    published.clear()
+    t1 = clock[0]
+    while not published and clock[0] < t1 + 400:
+        wake()
+    assert published and clock[0] - t1 <= 65, clock[0] - t1
+
+    # 22. round 5: one bad reading in a humid spell pauses the check-ins, it doesn't restart the spell
+    st = json.load(open("detect.json"))
+    since = st["damp_since"]
+    sensor_dead[0] = True
+    wake()
+    sensor_dead[0] = False
+    wake()
+    assert json.load(open("detect.json"))["damp_since"] == since
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 23. round 5: a clock jump back (not made by the clock fix) restarts the timers and
+    #     doesn't strand a heartbeat retry
+    broker_up[0] = False
+    last_check[0] = 1000.0 - 7 * 3600
+    for _ in range(3):
+        wake()
+    last_check[0] = 1000.0
+    st = json.load(open("detect.json"))
+    assert st.get("hb_retry_at") is not None and st.get("fails", 0) > 0
+    broker_up[0] = True
+    clock[0] -= 300  # the board's clock jumps back 5 h
+    published.clear()
+    wake()
+    assert any(p[0] == "enviro/bathroom-pothos" for p in published), "retry stranded by the jump"
     for _ in range(40):
         wake()
 

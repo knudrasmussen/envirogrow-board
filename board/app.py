@@ -40,7 +40,7 @@ CLOCK_FIX_ID = [None]  # event id reserved for a clock_fixed event this wake
 def shift_minutes(st, d):
   """The clock jumped by d minutes: move every stored minute with it, so timers
   (fast mode, heartbeat, events, watering) keep their real length."""
-  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at", "damp_since", "near_since", "near_last"):
+  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at", "damp_since", "near_since", "near_last", "hb_retry_from"):
     if isinstance(st.get(k), int):
       st[k] += d
   if st.get("recent"):
@@ -340,7 +340,8 @@ try:
   # (a spell ends only after 30 min clear, so readings flickering across the line can't reset it)
   if near:
     last_near = st.get("near_last")
-    if st.get("near_since") is None or last_near is None or minute - last_near > 30 \
+    if st.get("near_since") is None or last_near is None \
+        or minute - last_near > max(30, 2 * setting("reading_frequency", 5)) \
         or minute < st["near_since"]:
       st["near_since"] = minute
     st["near_last"] = minute
@@ -374,7 +375,7 @@ try:
   retry_at = st.get("hb_retry_at")
   if retry_at is not None and st.get("fails", 0) > 0:
     # a heartbeat failed: only the back-off decides (a clock jump back can't strand it)
-    due = minute >= retry_at or minute < retry_at - heartbeat - 10
+    due = minute >= retry_at or minute < (st.get("hb_retry_from") or 0)
   else:
     due = last is None or minute - last >= heartbeat or minute < last \
       or (update_due(0, False) and minute - last >= 60)
@@ -439,13 +440,12 @@ try:
         ota.proven()  # readings left the board: this release works
       except Exception as e:
         enviro.logging.error(f"! proven failed: {e}")
-    elif happening:
-      # a failed event upload: the heartbeat waits for the event back-off (one retry, not two)
-      st["hb_retry_at"] = minute + min(every * 2 ** min(st["fails"], 7), setting("heartbeat_minutes", 390))
     else:
-      # a failed heartbeat: try again in 5, 10, 20, 40, then every 60 min, not after
-      # another 6.5 h (one Wi-Fi blip mustn't mean 13 h of silence)
-      st["hb_retry_at"] = minute + min(5 * 2 ** (st["fails"] - 1), 60)
+      # any failed upload: try again in 5, 10, 20, 40, then every 60 min (sooner if the event
+      # back-off is shorter), not after another 6.5 h. The retry carries any waiting events and
+      # restarts their back-off too, so it's one Wi-Fi join per retry, never two.
+      st["hb_retry_at"] = minute + min(every * 2 ** min(st["fails"], 7), 5 * 2 ** (st["fails"] - 1), 60)
+      st["hb_retry_from"] = minute
     ota.set_deadline(ota.awake_limit_s)
 
   # slow pulse only while the updater is online checking/fetching a release
