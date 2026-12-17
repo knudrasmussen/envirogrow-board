@@ -81,6 +81,9 @@ Common fields on every event:
  "id": 1234, "age_s": 0}
 ```
 `trigger` is human-readable text: don't parse it. `timestamp` is when the board saw it.
+Every event carries `temperature`, `humidity`, `dew_point` and `spread`, taken at upload time:
+the same moment as the event when `age_s` is 0, the latest reading when it was held back.
+**Read them from the event itself**; the retained topic's entities can update a few ms later.
 `id` (new in r16): rises with every event on this board, in the order they are published,
 and stays the same when an event is resent after a failed upload. **Drop an event whose `id` is
 not above the last one seen** (ids skip numbers). If the board loses its state file it restarts

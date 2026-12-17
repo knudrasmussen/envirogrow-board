@@ -434,6 +434,8 @@ def main():
     ev = [p[1] for p in published if p[0].endswith("/event")]
     assert ev and all("id" in e and "age_s" in e for e in ev), ev
     assert all(q == 1 for t, q in qos_seen if t.endswith("/event"))
+    for e in [p[1] for p in all_published if p[0].endswith("/event")]:  # HA reads RH from the event
+        assert all(k in e for k in ("temperature", "humidity", "dew_point", "spread")), e
     ids = [e["id"] for e in ev]
     assert len(set(ids)) == len(ids)
     r = [p[1] for p in published if p[0] == "enviro/bathroom-pothos"][-1]["readings"]
