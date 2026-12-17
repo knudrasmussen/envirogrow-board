@@ -18,6 +18,8 @@ heartbeat_minutes = 390  # r16: report by exception; the heartbeat rides on the 
 # while a shower / condensation lasts, send the latest reading this often;
 # the start and end of each go out at once
 event_upload_minutes = 5
+# while the room is humid (humid_start .. humid_end) or at mould risk, check in this often
+humid_update_minutes = 10
 # an event older than this (e.g. a bathroom damp for hours) goes back to
 # 5-min readings and heartbeat uploads; its end still goes out at once
 event_fast_max_min = 60

@@ -234,7 +234,11 @@ def main():
     assert next_sleep[0] is None, "still in fast mode after 4 h of damp"
     late = [p for p in published if p[0] == "enviro/bathroom-pothos"
             and p[1]["timestamp"] >= "2026-12-16T%02d:%02d" % ((t0 + 120) // 60 % 24, (t0 + 120) % 60)]
-    assert len(late) <= 6, len(late)  # heartbeat only
+    # owner's requirement (r16): while humid / at mould risk, a check-in every 10 min, all along
+    assert 10 <= len(late) <= 14, len(late)
+    upd = [p[1] for p in published if p[0].endswith("/event") and p[1]["event"] == "event_update"
+           and p[1]["timestamp"] >= late[0][1]["timestamp"]]
+    assert upd and all(u["state"] in ("humid", "mould_risk") for u in upd), upd[:2]
     humidity[0] = 60
     for _ in range(5):
         wake()

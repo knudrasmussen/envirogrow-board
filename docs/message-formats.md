@@ -14,6 +14,8 @@ they don't know: fields get added, never renamed or removed without a note here.
 ## When the board goes online (new in r16)
 - **At once** for an event (below).
 - **Every 5 min while a shower or condensation risk lasts** (`event_update`), up to 60 min per episode.
+- **Every 10 min for as long as the room is humid or at mould risk** (`event_update`, from
+  `humid_start` to `humid_end`), every 30 min if the battery is low.
 - **Heartbeat every 6 h**, on the same wake as the update check (Wi-Fi is up then anyway),
   390 min at the latest. A failed heartbeat is retried after 5, 10, 20, 40 min, then hourly.
   **Longest normal silence: 6 h 5 min** after one failed attempt; an HA expiry of 8 h covers
@@ -83,7 +85,7 @@ failed and every event in it is resent with the same id.
 | `shower_end` | RH back near its pre-shower level, or 120 min passed | |
 | `condensation_risk` | spread < 3 °C, or projected to drop under 1 °C within 10 min | |
 | `condensation_clear` | spread back ≥ 4 °C | |
-| `event_update` (new in r16) | every 5 min during a shower or condensation risk, ≤ 60 min | `state`: `shower` \| `condensation` |
+| `event_update` (new in r16) | every 5 min during a shower or condensation risk (≤ 60 min); every 10 min for as long as the room is humid or at mould risk (every 30 min when the battery is low) | `state`: `shower` \| `condensation` \| `humid` \| `mould_risk` |
 | `humid_start` (new in r16) | RH ≥ 70 % for 30 min | |
 | `humid_end` (new in r16) | RH < 65 % for 30 min after a `humid_start` | `minutes`: length of the spell |
 | `mould_risk_start` (new in r16) | RH ≥ 70 % for 3 h in a row (dips under 10 min ignored) | `minutes` |

@@ -367,6 +367,13 @@ try:
     due = last is None or minute - last >= heartbeat or minute < last \
       or (update_due(0, False) and minute - last >= 60)
   ongoing = reading["event"] != "none" and not long_event
+  # humid spell / mould risk (owner's requirement): check in regularly for as long as it lasts
+  rs = st.get("rules") or {}
+  damp = "mould_risk" if rs.get("mould") else ("humid" if rs.get("humid") else None)
+  every = setting("event_upload_minutes", 5) if ongoing else setting("humid_update_minutes", 10)
+  v = reading.get("voltage")
+  if damp and not ongoing and v is not None and v < setting("battery_low_v", 3.9):
+    every = max(every, 30)  # low battery: humid check-ins every 30 min, so a damp week can't flatten it
   # events not yet sent (a failed upload) go out with the next one
   pending = st.get("pending_events") or []
   fresh = [new_event(st, e[0], e[1], now) for e in events] + \
@@ -378,17 +385,18 @@ try:
   last_ev = st.get("last_event_upload")
   # 5 min normally; after failed uploads 10, 20, 40 ... up to the heartbeat (a dead broker
   # mustn't cost a Wi-Fi join every 5 min, least of all with a low battery)
-  wait = min(setting("event_upload_minutes", 5) * 2 ** min(st.get("fails", 0), 7), setting("heartbeat_minutes", 390))
+  wait = min(every * 2 ** min(st.get("fails", 0), 7), setting("heartbeat_minutes", 390))
   retry_ok = last_ev is None or minute - last_ev >= wait or minute < last_ev
-  event_due = (ongoing or pending) and retry_ok
+  event_due = (ongoing or damp or pending) and retry_ok
   water_pending = (st.get("water_pending") or []) + water_events
   st["water_pending"] = water_pending[-20:]
   happening = bool(fresh) or event_due or bool(water_events) \
     or (bool(water_pending) and retry_ok)
 
   if happening or due or on_trial():
-    if ongoing and not fresh and retry_ok:  # the 5-minute update during a shower/condensation spell
-      events = events + [new_event(st, "event_update", reading["event"], now, {"state": reading["event"]})]
+    if (ongoing or damp) and not fresh and retry_ok:  # the regular check-in during a spell
+      state = reading["event"] if ongoing else damp
+      events = events + [new_event(st, "event_update", state, now, {"state": state})]
     for e in events:
       enviro.logging.info(f"> event: {e[0]} ({e[1]})")
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
@@ -397,7 +405,7 @@ try:
     ota.set_deadline(120)
     sent = send(payload, events, st["water_pending"])
     st.update(SEND_MS)
-    if ongoing or events or water_pending:
+    if ongoing or damp or events or water_pending:
       st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
     st["fails"] = 0 if sent else st.get("fails", 0) + 1
     if sent:
