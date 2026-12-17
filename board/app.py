@@ -40,7 +40,7 @@ CLOCK_FIX_ID = [None]  # event id reserved for a clock_fixed event this wake
 def shift_minutes(st, d):
   """The clock jumped by d minutes: move every stored minute with it, so timers
   (fast mode, heartbeat, events, watering) keep their real length."""
-  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at", "damp_since", "near_since"):
+  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at", "damp_since", "near_since", "near_last"):
     if isinstance(st.get(k), int):
       st[k] += d
   if st.get("recent"):
@@ -331,16 +331,19 @@ try:
   # and heartbeat-only uploads, or the batteries pay for it all day
   if reading["event"] == "none":
     st["event_since"] = None
-  elif st.get("event_since") is None:
+  elif st.get("event_since") is None or minute < st["event_since"]:  # (a clock jump back)
     st["event_since"] = minute
   long_event = st.get("event_since") is not None and \
     minute - st["event_since"] >= setting("event_fast_max_min", 60)
   # air sitting just above its dew point (no event yet) gets the same 60-min cap,
   # or a room at ~80 % would mean a wake every minute for as long as it stays there
-  if not near:
-    st["near_since"] = None
-  elif st.get("near_since") is None:
-    st["near_since"] = minute
+  # (a spell ends only after 30 min clear, so readings flickering across the line can't reset it)
+  if near:
+    last_near = st.get("near_last")
+    if st.get("near_since") is None or last_near is None or minute - last_near > 30 \
+        or minute < st["near_since"]:
+      st["near_since"] = minute
+    st["near_last"] = minute
   if long_event or (near and minute - st["near_since"] >= setting("event_fast_max_min", 60)):
     near = False
   if rise or near or (reading["event"] != "none" and not long_event):
@@ -371,7 +374,7 @@ try:
   retry_at = st.get("hb_retry_at")
   if retry_at is not None and st.get("fails", 0) > 0:
     # a heartbeat failed: only the back-off decides (a clock jump back can't strand it)
-    due = minute >= retry_at or minute < retry_at - 120
+    due = minute >= retry_at or minute < retry_at - heartbeat - 10
   else:
     due = last is None or minute - last >= heartbeat or minute < last \
       or (update_due(0, False) and minute - last >= 60)
@@ -379,13 +382,12 @@ try:
   # humid spell / mould risk (owner's requirement): check in regularly for as long as it lasts
   # only on a trustworthy reading: a dead or stuck sensor mustn't hold the board in check-ins
   rs = st.get("rules") or {}
-  damp = None
-  if reading.get("humidity") is not None and not rs.get("stuck"):
-    damp = "mould_risk" if rs.get("mould") else ("humid" if rs.get("humid") else None)
-  if not damp:
+  spell = "mould_risk" if rs.get("mould") else ("humid" if rs.get("humid") else None)
+  if not spell:
     st["damp_since"] = None
-  elif st.get("damp_since") is None:
-    st["damp_since"] = minute
+  elif st.get("damp_since") is None or minute < st["damp_since"]:
+    st["damp_since"] = minute  # a bad reading pauses check-ins but doesn't restart the spell
+  damp = spell if reading.get("humidity") is not None and not rs.get("stuck") else None
   every = setting("event_upload_minutes", 5) if ongoing else setting("humid_update_minutes", 10)
   if damp and not ongoing:
     # every 10 min for the first hour, then every 30 (a winter bathroom can stay humid for days)
@@ -438,7 +440,8 @@ try:
       except Exception as e:
         enviro.logging.error(f"! proven failed: {e}")
     elif happening:
-      st["hb_retry_at"] = None  # a failed event upload: its own back-off retries (one clock, not two)
+      # a failed event upload: the heartbeat waits for the event back-off (one retry, not two)
+      st["hb_retry_at"] = minute + min(every * 2 ** min(st["fails"], 7), setting("heartbeat_minutes", 390))
     else:
       # a failed heartbeat: try again in 5, 10, 20, 40, then every 60 min, not after
       # another 6.5 h (one Wi-Fi blip mustn't mean 13 h of silence)

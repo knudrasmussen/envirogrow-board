@@ -14,6 +14,7 @@ clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
 sensor_dead = [False]
 sensor_stuck = [False]
+pressure_stuck = [False]
 qos_seen = []
 trial = ["ok"]
 next_sleep = [None]
@@ -67,7 +68,7 @@ def fake_modules():
     enviro.connect_to_wifi = lambda: True
     enviro.get_sensor_readings = lambda: {"temperature": None if sensor_dead[0] else 21.0 + (0 if sensor_stuck[0] else (clock[0] % 3) * 0.1),
                                           "humidity": None if sensor_dead[0] else humidity[0],
-                                          "pressure": None if sensor_dead[0] else 1006.0,
+                                          "pressure": None if sensor_dead[0] else 1006.0 + (0 if pressure_stuck[0] else (clock[0] % 7) * 0.01),
                                           "luminance": 3.0, "moisture_a": None, "voltage": 4.4,
                                           "last_wake_end": "asleep", "ota_version": 12, "ota_status": "ok"}
     class Slept(Exception): pass
@@ -454,7 +455,7 @@ def main():
     assert all(g >= 30 for g in gaps[-8:]) and len(ups) <= 26, (len(ups), gaps)  # not 48 in 8 h
 
     # 16. round 3: the sensor sticks during the spell: the check-ins stop, the heartbeat stays
-    sensor_stuck[0] = True
+    sensor_stuck[0] = pressure_stuck[0] = True
     for _ in range(40):  # stuck_min (120) passes
         wake()
     published.clear()
@@ -462,7 +463,7 @@ def main():
         wake()
     ups = [p for p in published if p[0].endswith("/event") and p[1]["event"] == "event_update"]
     assert ups == [], len(ups)
-    sensor_stuck[0] = False
+    sensor_stuck[0] = pressure_stuck[0] = False
     humidity[0] = 55
     for _ in range(40):
         wake()
@@ -476,6 +477,34 @@ def main():
         wake()
     assert json.load(open("detect.json")).get("event_since") is None  # really no event
     assert next_sleep[0] is None, "still waking every minute after 6 h just above dew point"
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+
+    # 19. round 4: a still room (temperature and RH unchanged) with pressure moving is not "stuck"
+    published.clear()
+    sensor_stuck[0] = True
+    humidity[0] = 60
+    for _ in range(40):
+        wake()
+    ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
+    assert "sensor_fault" not in ev, ev
+    sensor_stuck[0] = False
+
+    # 20. round 4: readings flickering across the fast-mode line (spread ~4 C) don't reset its
+    #     60-min cap: not a wake a minute for 6 h
+    humidity[0] = 70.0
+    t0 = clock[0]
+    while clock[0] < t0 + 180:  # creep up slowly, no event
+        humidity[0] = min(78.0, 70.0 + (clock[0] - t0) * 0.05)
+        wake()
+    n, t1 = 0, clock[0]
+    while clock[0] < t1 + 360:
+        humidity[0] = 76.0 if n % 10 == 9 else 78.0
+        wake()
+        n += 1
+    assert json.load(open("detect.json")).get("event_since") is None  # really no event
+    assert n < 120, n  # 1-min wakes would be ~360
     humidity[0] = 55
     for _ in range(40):
         wake()

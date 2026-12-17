@@ -23,7 +23,10 @@ they don't know: fields get added, never renamed or removed without a note here.
   pushes the heartbeat to 390 min, plus one failed try). An HA expiry of 8 h covers it.
   **Watch for any message on the retained topic, not for `reason: "heartbeat"`**: during a
   humid spell every upload says `reason: "event"`.
-- **Failed event uploads** are retried after 5, 10, 20 … min, up to the heartbeat interval.
+- **Failed event uploads** are retried with a doubling wait, up to the heartbeat interval:
+  10, 20, 40 … min during a shower or condensation risk; 20, 40, 80 … in the first hour of a
+  humid spell; 60, 120, 240, 390 after it (120, 240, 390 on a low battery). The heartbeat
+  waits for the same retry, so an outage costs one Wi-Fi join per retry, not two.
 - **Every wake while a new release is on trial** (about 1 hour after an update).
 - No other uploads: the routine 30-min upload is gone. Readings are still taken every
   5 min (every 1 min when the air is changing fast, for an hour at most) and sent as history
@@ -100,7 +103,7 @@ failed and every event in it is resent with the same id.
 | `mould_risk_end` (new in r16) | RH < 65 % for 30 min after a `mould_risk_start` | `minutes` |
 | `battery_low` (new in r16) | `voltage` < 3.9 (as read), at most once a day | `voltage` |
 | `battery_critical` (new in r16) | `voltage` < 3.6: pumps stop; at most once a day | `voltage` |
-| `sensor_fault` (new in r16) | temperature/RH read fails, or both unchanged for 2 h | `sensor`, `detail` |
+| `sensor_fault` (new in r16) | temperature/RH read fails (once a day), or temperature, RH and pressure all unchanged for 2 h | `sensor`, `detail` |
 | `clock_fixed` | clock corrected by ≥ 60 s | `clock_fix_s` (internet minus board) |
 | `update_installed` (new in r16) | a new release proved itself | `ota_version` |
 | `update_rolled_back` (new in r16) | a release failed its trial and was undone | `ota_version`, `detail` |
