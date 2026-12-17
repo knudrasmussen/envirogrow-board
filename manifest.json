@@ -1,8 +1,12 @@
 {
  "files": {
   "app.py": [
-   11654,
-   "93d3b984d085b688451a3a5519b73aa798f41aa19014583f960f586d37fc3a66"
+   12954,
+   "a2ee3f086a537bbd16cbb261978d3b1e5b72396e688bbbc1608fc1a153bbfb30"
+  ],
+  "clockfix.py": [
+   2362,
+   "4d746fce2cbe404343d3d9ef7213ce0e2d0261aa2135184b9946f5b0d44fddd1"
   ],
   "enviro/__init__.py": [
    24680,
@@ -201,12 +205,12 @@
    "8f48bf2cc0e7c795636d91f6ecc012704a2f1467715d72323b8e60f6fe06da39"
   ],
   "watering.py": [
-   6700,
-   "92b565ecf96787e6ba9f0d57f138ee7c5ac385815d02cc099c07a76b43ce8670"
+   7136,
+   "7af90b4d27ece51fb0bd9a6107b9d5f2a41b26aae571330cb0dffdc0f527a132"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r13/board/",
- "sig": "40e55471ef8798f6a2109444a50f2e940ce514c9336adb5db9c533f950a05971",
- "tag": "r13",
- "version": 13
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r14/board/",
+ "sig": "f32a6dfd8ecc49fc0c1985543cbf0fa478ed7357fc411425df3399343072abad",
+ "tag": "r14",
+ "version": 14
 }
