@@ -67,6 +67,15 @@ def drip_noise():
   piezo_pwm.duty_u16(0)
 
 
+def raw_als(ltr_data):
+  """Raw light counts (ch0, ch1), gain and integration time, to see whether
+  the repeating lux values are the sensor's coarse steps (r15)."""
+  try:
+    return [ltr_data[getattr(BreakoutLTR559, k)] for k in ("ALS_0", "ALS_1", "GAIN", "INTEGRATION_TIME")]
+  except Exception:
+    return None
+
+
 def get_sensor_readings(seconds_since_last, is_usb_power):
   # bme280 returns the register contents immediately and then starts a new reading
   # we want the current reading so do a dummy read to discard register contents first
@@ -82,6 +91,7 @@ def get_sensor_readings(seconds_since_last, is_usb_power):
     "humidity": round(bme280_data[2], 2),
     "pressure": round(bme280_data[1] / 100.0, 2),
     "luminance": round(ltr_data[BreakoutLTR559.LUX], 2),
+    "als": raw_als(ltr_data),
     "moisture_a": None,
     "moisture_b": None,
     "moisture_c": None

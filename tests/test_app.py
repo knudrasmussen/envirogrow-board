@@ -1,12 +1,14 @@
 # Runs board/app.py on the Mac against fake Enviro / ota / MQTT modules, wake after wake.
 #   python3 tests/test_app.py
 import json, os, sys, tempfile, types, shutil
+import gc; gc.mem_free = lambda: 100000  # MicroPython only
 
 BOARD = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "board"))
 APP = open(os.path.join(BOARD, "app.py")).read()
 sys.path.insert(0, BOARD)
 
 published = []          # (topic, payload, retain)
+all_published = []      # never cleared
 broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
@@ -20,7 +22,8 @@ ntp_ahead_min = [None]  # internet time minus board clock; None = no answer
 def fake_modules():
     m = {}
     m["ujson"] = json
-    m["time"] = types.SimpleNamespace(sleep=lambda s: None, ticks_ms=lambda: 2345, ticks_diff=lambda a, b: a - b)
+    m["time"] = types.SimpleNamespace(sleep=lambda s: None, ticks_ms=lambda: 2345, ticks_diff=lambda a, b: a - b,
+                                      time=lambda: 1000.0)
 
     helpers = types.ModuleType("enviro.helpers")
     def now():
@@ -37,6 +40,7 @@ def fake_modules():
                 raise OSError("ETIMEDOUT")
         def publish(self, topic, msg, retain=False, qos=0):
             published.append((topic, json.loads(msg), retain))
+            all_published.append((topic, json.loads(msg), retain))
         def disconnect(self): pass
         def set_callback(self, f): self.cb = f
         def subscribe(self, t): pass
@@ -81,7 +85,9 @@ def fake_modules():
     ota = types.ModuleType("ota")
     ota.awake_limit_s = 180
     ota.set_deadline = lambda s: None
-    ota.load_state = lambda: {"status": trial[0]}
+    import time as _time
+    ota.check_hours = 6
+    ota.load_state = lambda: {"status": trial[0], "last_check": 1000.0}  # just checked: not due
     def proven(): trial[0] = "ok"
     ota.proven = proven
     ota.check = lambda *a, **k: "not due"
@@ -264,6 +270,13 @@ def main():
     trial[0] = "trial"
     wake()
     assert "latest" in topics() and trial[0] == "ok"
+
+    # r15 probe results reach a history row (no bluetooth module in this fake: "no")
+    hist = [r for p in all_published if p[0].endswith("/history") for r in p[1]["readings"]]
+    probe_rows = [r for r in hist if "ble" in r]
+    assert probe_rows and probe_rows[0]["ble"] == "no" and "ble_err" in probe_rows[0], probe_rows[:1]
+    assert sum(1 for r in hist if "compile_kBps" in r or "compile_err" in r) == 1  # once only
+    assert any("t_enviro" in r and "als" in r for r in hist)
 
     # 9. clock 94 min slow (17 Dec): the next upload corrects it and says so
     published.clear()

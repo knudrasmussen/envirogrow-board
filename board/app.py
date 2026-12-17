@@ -51,6 +51,16 @@ def shift_minutes(st, d):
     enviro.logging.error(f"! watering clock shift failed: {e}")
 
 
+def update_due():
+  """Will the updater go online at the end of this wake? (then no Bluetooth first)"""
+  try:
+    import ota
+    last = ota.load_state().get("last_check", 0)
+    return not (0 <= time.time() - last < ota.check_hours * 3600 - 600)
+  except Exception:
+    return True
+
+
 def load_state():
   import shower
   try:
@@ -284,10 +294,21 @@ try:
   fast = minute < (st.get("fast_until") or 0)
   reading["interval"] = setting("fast_minutes", 1) if fast else setting("reading_frequency", 5)
 
-  try_keep({"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
+  row = {"timestamp": now, "temperature": reading.get("temperature"), "humidity": reading.get("humidity"),
         "pressure": reading.get("pressure"), "luminance": reading.get("luminance"),
         "dew_point": reading["dew_point"], "spread": reading["spread"], "voltage": reading.get("voltage"),
-        "awake_ms": reading["awake_ms"], "boot_ms": T_APP})
+        "awake_ms": reading["awake_ms"], "boot_ms": T_APP}
+  try:
+    import probe
+    if probe.active():  # r15 timing details, only while the measurements run (24 h)
+      row["als"] = reading.get("als")
+      row["t_enviro"] = getattr(enviro, "T_START", None)
+      if hasattr(enviro, "T_END"):
+        row["enviro_ms"] = time.ticks_diff(enviro.T_END, enviro.T_START)
+  except Exception:
+    pass
+  row.update(st.pop("probe", None) or {})
+  try_keep(row)
 
   last = st.get("last_upload")
   heartbeat = setting("heartbeat_minutes", 30)
@@ -342,7 +363,20 @@ try:
   if CLOCK_FIX[0]:
     shift_minutes(st, int(round(CLOCK_FIX[0] / 60)))
   st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
-  save_state(st)
+  save_state(st)  # before the probe: a radio hang can't lose this wake's bookkeeping
+
+  # r15 one-off measurements (compile speed, Bluetooth); reported in the next kept row
+  try:
+    import probe
+    got = probe.run(minute, ota.set_deadline, update_due())
+    if got:
+      st["probe"] = got
+      st["awake_ms"] = time.ticks_ms()
+      save_state(st)
+      enviro.logging.info(f"> probe: {got}")
+  except Exception as e:
+    enviro.logging.error(f"! probe failed: {e}")
+  ota.set_deadline(ota.awake_limit_s)
   nap = setting("fast_minutes", 1) if fast else None
   if water_wake:  # a watering cycle needs a wake in water_wake minutes (never
     # longer than the normal reading interval: showers still need watching)

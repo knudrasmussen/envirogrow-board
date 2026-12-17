@@ -1,3 +1,5 @@
+import time as _t0
+T_START = _t0.ticks_ms()  # ms since power-on when Enviro starts loading (r15 timing)
 # keep the power rail alive by holding VSYS_EN high as early as possible
 # ===========================================================================
 from enviro.constants import *
@@ -706,3 +708,5 @@ def sleep(time_override=None):
 
   # reset the board
   machine.reset()
+
+T_END = time.ticks_ms()  # Enviro fully loaded
