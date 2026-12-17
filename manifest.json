@@ -1,24 +1,24 @@
 {
  "files": {
   "app.py": [
-   12954,
-   "a2ee3f086a537bbd16cbb261978d3b1e5b72396e688bbbc1608fc1a153bbfb30"
+   14128,
+   "fd66894efd36b8f5a2b17f200450d59f81f8e34a6e497049af93bd17f2caaf07"
   ],
   "clockfix.py": [
    2362,
    "4d746fce2cbe404343d3d9ef7213ce0e2d0261aa2135184b9946f5b0d44fddd1"
   ],
   "enviro/__init__.py": [
-   24680,
-   "bebd7f4919c5f4ac84bdc5c12eb6679143ae670d9373c41a72ada316137d38f0"
+   24833,
+   "f6a5ac3aceae8203c361bc0d6f6626288063506f0c56806840d7ab880dc24b50"
   ],
   "enviro/battery.py": [
    1752,
    "4e3c87547b6ec0112811ce72143111787f2c4667c48e0741a780ed811308028e"
   ],
   "enviro/boards/grow.py": [
-   2581,
-   "dd1df91babb79186520df4d65f37f7bd3b3c4a15f85d0a83dce2b89aabca3394"
+   2928,
+   "2348785db48dae69429e522efb5d450aba4b5317b4e830e71b175085f434c577"
   ],
   "enviro/boards/indoor.py": [
    2496,
@@ -192,6 +192,10 @@
    1974,
    "a512940fd29f6c03fe6a4325b1c7ad0551f94f4e5d8a1120da594c93e344ba21"
   ],
+  "probe.py": [
+   3396,
+   "8645bbb5951c7c4c35f69dcf632b5485a3328b16981eb6a225451051203676d4"
+  ],
   "settings.py": [
    3721,
    "677d35b1f7efbfa32ff5918e3302b70fbf6f1214cacca28c65c840702c716933"
@@ -209,8 +213,8 @@
    "7af90b4d27ece51fb0bd9a6107b9d5f2a41b26aae571330cb0dffdc0f527a132"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r14/board/",
- "sig": "f32a6dfd8ecc49fc0c1985543cbf0fa478ed7357fc411425df3399343072abad",
- "tag": "r14",
- "version": 14
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r15/board/",
+ "sig": "acc2f560c7ce519a7147f607b9f26e868b94850e63952eb78c7223560b2d2065",
+ "tag": "r15",
+ "version": 15
 }
