@@ -25,8 +25,9 @@ they don't know: fields get added, never renamed or removed without a note here.
   **Watch for any message on the retained topic, not for `reason: "heartbeat"`**: during a
   humid spell every upload says `reason: "event"`.
 - **Any failed upload** is retried after 5, 10, 20, 40 min, then hourly, carrying everything
-  still waiting. One Wi-Fi join per retry. After an outage of any length the board is back
-  within about an hour of the network returning.
+  still waiting. One Wi-Fi join per retry. Once the board has noticed an outage (a failed
+  upload), it is back within about an hour of the network returning; if it never noticed (a
+  quiet room), it reports at its next normal heartbeat.
 - **Every wake while a new release is on trial** (about 1 hour after an update).
 - No other uploads: the routine 30-min upload is gone. Readings are still taken every
   5 min (every 1 min when the air is changing fast, for an hour at most) and sent as history

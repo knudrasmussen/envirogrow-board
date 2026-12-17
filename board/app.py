@@ -374,7 +374,7 @@ try:
   heartbeat = setting("heartbeat_minutes", 390)
   retry_at = st.get("hb_retry_at")
   if retry_at is not None and st.get("fails", 0) > 0:
-    # a heartbeat failed: only the back-off decides (a clock jump back can't strand it)
+    # an upload failed: only its retry time decides (a clock jump back fires it at once)
     due = minute >= retry_at or minute < (st.get("hb_retry_from") or 0)
   else:
     due = last is None or minute - last >= heartbeat or minute < last \
@@ -404,8 +404,8 @@ try:
   events = (pending + fresh)[-10:]
   st["pending_events"] = events
   last_ev = st.get("last_event_upload")
-  # 5 min normally; after failed uploads 10, 20, 40 ... up to the heartbeat (a dead broker
-  # mustn't cost a Wi-Fi join every 5 min, least of all with a low battery)
+  # the regular check-in interval; after failed uploads it doubles, so it never fires before
+  # the hourly retry below (which carries the events): one Wi-Fi join per retry, never two
   wait = min(every * 2 ** min(st.get("fails", 0), 7), setting("heartbeat_minutes", 390))
   retry_ok = last_ev is None or minute - last_ev >= wait or minute < last_ev
   event_due = (ongoing or damp or pending) and retry_ok
@@ -441,10 +441,9 @@ try:
       except Exception as e:
         enviro.logging.error(f"! proven failed: {e}")
     else:
-      # any failed upload: try again in 5, 10, 20, 40, then every 60 min (sooner if the event
-      # back-off is shorter), not after another 6.5 h. The retry carries any waiting events and
-      # restarts their back-off too, so it's one Wi-Fi join per retry, never two.
-      st["hb_retry_at"] = minute + min(every * 2 ** min(st["fails"], 7), 5 * 2 ** (st["fails"] - 1), 60)
+      # any failed upload: try again in 5, 10, 20, 40, then every 60 min, not after another
+      # 6.5 h. The retry carries any waiting events and restarts their back-off too.
+      st["hb_retry_at"] = minute + min(5 * 2 ** (min(st["fails"], 5) - 1), 60)
       st["hb_retry_from"] = minute
     ota.set_deadline(ota.awake_limit_s)
 
