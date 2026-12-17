@@ -79,17 +79,21 @@ def raw_als(ltr_data):
 def get_sensor_readings(seconds_since_last, is_usb_power):
   # bme280 returns the register contents immediately and then starts a new reading
   # we want the current reading so do a dummy read to discard register contents first
-  bme280.read()
-  time.sleep(0.1)
-  bme280_data = bme280.read()
+  try:
+    bme280.read()
+    time.sleep(0.1)
+    bme280_data = bme280.read()
+  except Exception as e:  # a dead sensor: report it (sensor_fault), keep the board running
+    logging.error(f"! bme280 read failed: {e}")
+    bme280_data = None
   ltr_data = ltr559.get_reading()
   # Probes and pumps are handled by app.py + watering.py (watering design v3).
   # Enviro's own water() is gone: it pumped on a dead probe (no pulses = "dry").
   from ucollections import OrderedDict
   return OrderedDict({
-    "temperature": round(bme280_data[0], 2),
-    "humidity": round(bme280_data[2], 2),
-    "pressure": round(bme280_data[1] / 100.0, 2),
+    "temperature": round(bme280_data[0], 2) if bme280_data else None,
+    "humidity": round(bme280_data[2], 2) if bme280_data else None,
+    "pressure": round(bme280_data[1] / 100.0, 2) if bme280_data else None,
     "luminance": round(ltr_data[BreakoutLTR559.LUX], 2),
     "als": raw_als(ltr_data),
     "moisture_a": None,

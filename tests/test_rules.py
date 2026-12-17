@@ -24,7 +24,7 @@ def names(out):
 # humid spell: 30 min at 72 % -> humid_start; 30 min under 65 % -> humid_end
 out, rs = run([72] * 8 + [60] * 8)
 assert names(out) == ["humid_start", "humid_end"], out
-assert out[0][0] == 30 and out[1][2]["minutes"] >= 60
+assert out[0][0] == 30 and out[1][2]["minutes"] == 40  # 0..35 high, clear from 40: the wait isn't counted
 
 # a brief dip (5 min) doesn't reset the 3 h mould clock; mould risk then clears
 out, rs = run([75] * 20 + [68] + [75] * 20 + [55] * 8)

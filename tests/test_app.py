@@ -12,6 +12,7 @@ all_published = []      # never cleared
 broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
+sensor_dead = [False]
 trial = ["ok"]
 next_sleep = [None]
 probe_ms = [50.0]       # fake probe period (20 = dry .. 80 = wet with the test calibration)
@@ -59,7 +60,9 @@ def fake_modules():
     enviro.startup = lambda: None
     enviro.is_clock_set = lambda: True
     enviro.connect_to_wifi = lambda: True
-    enviro.get_sensor_readings = lambda: {"temperature": 21.0 + (clock[0] % 3) * 0.1, "humidity": humidity[0], "pressure": 1006.0,
+    enviro.get_sensor_readings = lambda: {"temperature": None if sensor_dead[0] else 21.0 + (clock[0] % 3) * 0.1,
+                                          "humidity": None if sensor_dead[0] else humidity[0],
+                                          "pressure": None if sensor_dead[0] else 1006.0,
                                           "luminance": 3.0, "moisture_a": None, "voltage": 4.4,
                                           "last_wake_end": "asleep", "ota_version": 12, "ota_status": "ok"}
     class Slept(Exception): pass
@@ -340,6 +343,42 @@ def main():
     for _ in range(10):
         wake()
     assert published == [], "quiet again after the heartbeat"
+
+    # 11. broker down with an event pending: retries back off (not a Wi-Fi join every 5 min)
+    published.clear()
+    joins = [0]
+    import types as _ty
+    broker_up[0] = False
+    humidity[0] = 55
+    for _ in range(3):
+        wake()
+    st = json.load(open("detect.json"))
+    st["pending_events"] = [["battery_low", "VSYS 3.85 V", "2026-12-16T00:00:00Z", {"voltage": 3.85}]]
+    st["fails"] = 0
+    json.dump(st, open("detect.json", "w"))
+    tries = 0
+    t0 = clock[0]
+    while clock[0] < t0 + 300:
+        before = json.load(open("detect.json")).get("fails", 0)
+        wake()
+        if json.load(open("detect.json")).get("fails", 0) > before:
+            tries += 1
+    assert 3 <= tries <= 6, tries  # 5, 10, 20, 40, 80, 160 min apart -> ~6, not 60
+    broker_up[0] = True
+    while not any(p[0].endswith("/event") for p in published) and clock[0] < t0 + 1000:
+        wake()
+    ev = [p[1] for p in published if p[0].endswith("/event")]
+    assert ev and ev[0]["event"] == "battery_low" and ev[0]["voltage"] == 3.85, ev
+    assert json.load(open("detect.json"))["fails"] == 0
+
+    # 12. dead temperature/RH sensor: the wake carries on and reports sensor_fault once
+    published.clear()
+    sensor_dead[0] = True
+    for _ in range(4):
+        wake()
+    ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
+    assert ev.count("sensor_fault") == 1, ev
+    sensor_dead[0] = False
 
     shutil.rmtree(d)
     print("app.py: all wake scenarios ok")

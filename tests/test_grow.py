@@ -31,7 +31,7 @@ fake = {
     "breakout_ltr559": types.SimpleNamespace(BreakoutLTR559=type("L", (), {"LUX": 4, "__init__": lambda s, i: None,
                                                                           "get_reading": lambda s: (0, 0, 0, 0, 3.5)})),
     "enviro": types.SimpleNamespace(i2c=None),
-    "phew": types.SimpleNamespace(logging=None),
+    "phew": types.SimpleNamespace(logging=types.SimpleNamespace(error=lambda *a: None, info=lambda *a: None)),
     "ucollections": types.SimpleNamespace(OrderedDict=OrderedDict),
 }
 sys.modules.update(fake)
@@ -57,4 +57,11 @@ try:
 except RuntimeError:
     pass
 assert pins[12].v == 0, "pump must be off after a crash"
+# a dead BME280: None readings (rules.py reports sensor_fault), not a crashed wake
+def dead():
+    raise OSError("I2C")
+grow.bme280 = types.SimpleNamespace(read=dead)
+grow.time.sleep = lambda s: None
+r = grow.get_sensor_readings(300, False)
+assert r["temperature"] is None and r["humidity"] is None and r["pressure"] is None and r["luminance"] == 3.5
 print("grow.py: real module ok")

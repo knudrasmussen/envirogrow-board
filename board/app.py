@@ -58,13 +58,16 @@ def shift_minutes(st, d):
     enviro.logging.error(f"! watering clock shift failed: {e}")
 
 
-def update_due(if_unknown=True):
-  """Will the updater go online at the end of this wake? The heartbeat rides on
-  that wake (Wi-Fi is up anyway); the Bluetooth probe keeps out of its way."""
+def update_due(margin_s=0, if_unknown=True):
+  """Will the updater go online at the end of this wake? Same rule as ota.check()
+  (margin_s=0). The heartbeat rides on that wake (Wi-Fi is up anyway); the
+  Bluetooth probe keeps out of its way, with a 10-min margin."""
   try:
-    import ota
+    import ota, config
+    if not getattr(config, "ota_enabled", True):
+      return False
     last = ota.load_state().get("last_check", 0)
-    return not (0 <= time.time() - last < ota.check_hours * 3600 - 600)
+    return not (0 <= time.time() - last < ota.check_hours * 3600 - margin_s)
   except Exception:
     return if_unknown
 
@@ -152,6 +155,16 @@ def on_trial():
 SEND_MS = {}
 
 
+def event_msg(e, r):
+  """[name, trigger, when, extras?] + the reading -> the /event payload (docs/message-formats.md)."""
+  msg = {"event": e[0], "trigger": e[1], "timestamp": e[2],
+         "temperature": r.get("temperature"), "humidity": r.get("humidity"),
+         "dew_point": r.get("dew_point"), "spread": r.get("spread")}
+  if len(e) > 3 and e[3]:
+    msg.update(e[3])
+  return msg
+
+
 def send(payload, events, water_events=()):
   """One Wi-Fi + MQTT session for everything. True if it all went."""
   import config, ota
@@ -174,12 +187,7 @@ def send(payload, events, water_events=()):
     client.connect()
     r = payload["readings"]
     for e in events:
-      msg = {"event": e[0], "trigger": e[1], "timestamp": e[2],
-             "temperature": r.get("temperature"), "humidity": r.get("humidity"),
-             "dew_point": r.get("dew_point"), "spread": r.get("spread")}
-      if len(e) > 3 and e[3]:
-        msg.update(e[3])
-      client.publish(topic + "/event", ujson.dumps(msg))
+      client.publish(topic + "/event", ujson.dumps(event_msg(e, r)))
     for e in water_events:
       client.publish(topic + "/water", ujson.dumps(e))
     # commands (e.g. {"refill_id": n} from HA's "bottle refilled" button) are
@@ -217,9 +225,8 @@ def send(payload, events, water_events=()):
       if fix is not None:
         CLOCK_FIX[0] = fix
         enviro.logging.info(f"> clock was {fix} s off: corrected")
-        client.publish(topic + "/event", ujson.dumps({
-          "event": "clock_fixed", "trigger": "%+d s" % fix, "timestamp": payload["timestamp"],
-          "clock_fix_s": fix}))
+        client.publish(topic + "/event", ujson.dumps(event_msg(
+          ["clock_fixed", "%+d s" % fix, payload["timestamp"], {"clock_fix_s": fix}], r)))
     except Exception as e:
       enviro.logging.error(f"! clock check failed: {e}")
   except Exception as e:
@@ -333,7 +340,7 @@ try:
   # or after heartbeat_minutes at the latest
   heartbeat = setting("heartbeat_minutes", 390)
   due = last is None or minute - last >= heartbeat or minute < last \
-    or (update_due(False) and minute - last >= 60)
+    or (update_due(0, False) and minute - last >= 60)
   ongoing = reading["event"] != "none" and not long_event
   # events not yet sent (a failed upload) go out with the next one
   pending = st.get("pending_events") or []
@@ -341,7 +348,10 @@ try:
   events = (pending + fresh)[-10:]
   st["pending_events"] = events
   last_ev = st.get("last_event_upload")
-  retry_ok = last_ev is None or minute - last_ev >= setting("event_upload_minutes", 5) or minute < last_ev
+  # 5 min normally; after failed uploads 10, 20, 40 ... up to the heartbeat (a dead broker
+  # mustn't cost a Wi-Fi join every 5 min, least of all with a low battery)
+  wait = min(setting("event_upload_minutes", 5) * 2 ** min(st.get("fails", 0), 7), setting("heartbeat_minutes", 390))
+  retry_ok = last_ev is None or minute - last_ev >= wait or minute < last_ev
   event_due = (ongoing or pending) and retry_ok
   water_pending = (st.get("water_pending") or []) + water_events
   st["water_pending"] = water_pending[-20:]
@@ -349,7 +359,7 @@ try:
     or (bool(water_pending) and retry_ok)
 
   if happening or due or on_trial():
-    if ongoing and not fresh:  # the 5-minute update during a shower/condensation spell
+    if ongoing and not fresh and retry_ok:  # the 5-minute update during a shower/condensation spell
       events = events + [["event_update", reading["event"], now, {"state": reading["event"]}]]
     for e in events:
       enviro.logging.info(f"> event: {e[0]} ({e[1]})")
@@ -361,6 +371,7 @@ try:
     st.update(SEND_MS)
     if ongoing or events or water_pending:
       st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
+    st["fails"] = 0 if sent else st.get("fails", 0) + 1
     if sent:
       st["pending_events"] = []
       st["water_pending"] = []
@@ -392,7 +403,7 @@ try:
   # r15 one-off measurements (compile speed, Bluetooth); reported in the next kept row
   try:
     import probe
-    got = probe.run(minute, ota.set_deadline, update_due())
+    got = probe.run(minute, ota.set_deadline, update_due(600, True))
     if got:
       st["probe"] = got
       st["awake_ms"] = time.ticks_ms()

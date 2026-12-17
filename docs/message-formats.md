@@ -35,8 +35,9 @@ Sent on every upload. With report by exception it can be up to 6 h old: look at 
    "awake_ms": 5300, "boot_ms": 3400, "read_ms": 1500, "last_wifi_ms": 2900, "last_mqtt_ms": 2100}}
 ```
 - `reason` (new in r16): `heartbeat` | `event` | `trial`.
-- `pressure_trend_3h` (new in r16): hPa change over the last 3 h from the kept readings
-  (newest minus the reading closest to 3 h before). `null` if under 2.5 h of readings are kept.
+- `pressure_trend_3h` (new in r16): hPa change over 3 h. The board keeps a pressure sample every
+  15 min for 4 h; it compares now with the sample closest to 3 h ago and scales to exactly 3 h.
+  `null` with under 2.5 h of samples (e.g. after a restart).
 - `event`: the state right now: `none` | `shower` | `condensation`.
 - `spread`: temperature minus dew point. Small = condensation on cold surfaces.
 - `voltage`: VSYS as the board reads it (reads about 10 % high on AAs; see `vsys_scale`).

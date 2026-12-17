@@ -47,10 +47,10 @@ def step(rs, minute, reading, cfg):
                     text = "RH < %d%% for %d min" % (cfg["clear_rh"], minute - rs["clear_since"])
                     if rs.get("humid"):
                         rs["humid"] = False
-                        ev.append(("humid_end", text, {"minutes": minute - rs["humid_from"]}))
+                        ev.append(("humid_end", text, {"minutes": rs["clear_since"] - rs["humid_from"]}))
                     if rs.get("mould"):
                         rs["mould"] = False
-                        ev.append(("mould_risk_end", text, {"minutes": minute - rs["mould_from"]}))
+                        ev.append(("mould_risk_end", text, {"minutes": rs["clear_since"] - rs["mould_from"]}))
             else:
                 rs["clear_since"] = None
 
