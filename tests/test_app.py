@@ -13,6 +13,7 @@ broker_up = [True]
 clock = [0]             # minutes since 2026-12-16 00:00
 humidity = [60.0]
 sensor_dead = [False]
+qos_seen = []
 trial = ["ok"]
 next_sleep = [None]
 probe_ms = [50.0]       # fake probe period (20 = dry .. 80 = wet with the test calibration)
@@ -41,6 +42,9 @@ def fake_modules():
             if not broker_up[0]:
                 raise OSError("ETIMEDOUT")
         def publish(self, topic, msg, retain=False, qos=0):
+            if not broker_up[0]:
+                raise OSError("ECONNRESET")
+            qos_seen.append((topic, qos))
             published.append((topic, json.loads(msg), retain))
             all_published.append((topic, json.loads(msg), retain))
         def disconnect(self): pass
@@ -379,6 +383,57 @@ def main():
     ev = [p[1]["event"] for p in published if p[0].endswith("/event")]
     assert ev.count("sensor_fault") == 1, ev
     sensor_dead[0] = False
+
+    # 13. Hubert's ask: trial -> proven -> heartbeat -> a failed heartbeat backs off and
+    #     retries within the hour (not 6.5 h later), never every wake
+    published.clear()
+    trial[0] = "trial"
+    wake()
+    assert trial[0] == "ok"  # proven on its first upload
+    for _ in range(13):  # an hour of quiet wakes
+        wake()
+    last_check[0] = 1000.0 - 7 * 3600
+    wake()
+    hb = [p[1] for p in published if p[0] == "enviro/bathroom-pothos"]
+    assert hb and hb[-1]["reason"] == "heartbeat", [(h["reason"], h["timestamp"]) for h in hb]
+    last_check[0] = 1000.0
+    published.clear()
+    broker_up[0] = False
+    t0 = clock[0]
+    while clock[0] < t0 + 400:  # past the next heartbeat: it fails
+        before = json.load(open("detect.json")).get("fails", 0)
+        wake()
+    fails_at = json.load(open("detect.json")).get("fails", 0)
+    attempts = []
+    t1 = clock[0]
+    while clock[0] < t1 + 300:
+        before = json.load(open("detect.json")).get("fails", 0)
+        wake()
+        if json.load(open("detect.json")).get("fails", 0) > before:
+            attempts.append(clock[0])
+    gaps = [b - a for a, b in zip(attempts, attempts[1:])]
+    assert attempts and all(g <= 65 for g in gaps) and len(attempts) <= 8, (fails_at, attempts)
+    broker_up[0] = True
+    wake_until = clock[0] + 70
+    while clock[0] < wake_until and not published:
+        wake()
+    assert published and json.load(open("detect.json"))["fails"] == 0, "recovered within the hour"
+
+    # events: QoS 1, with id and age_s; retained payload carries the states
+    published.clear(); qos_seen.clear()
+    for h in (60, 75, 90, 92, 92):
+        humidity[0] = h
+        wake()
+    ev = [p[1] for p in published if p[0].endswith("/event")]
+    assert ev and all("id" in e and "age_s" in e for e in ev), ev
+    assert all(q == 1 for t, q in qos_seen if t.endswith("/event"))
+    ids = [e["id"] for e in ev]
+    assert len(set(ids)) == len(ids)
+    r = [p[1] for p in published if p[0] == "enviro/bathroom-pothos"][-1]["readings"]
+    assert "humid" in r and "mould_risk" in r and "ota_version" in r
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
 
     shutil.rmtree(d)
     print("app.py: all wake scenarios ok")

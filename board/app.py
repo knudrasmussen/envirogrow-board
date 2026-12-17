@@ -34,12 +34,13 @@ def setting(name, default):
 
 
 CLOCK_FIX = [0]  # seconds the clock was corrected by during this wake
+CLOCK_FIX_ID = [None]  # event id reserved for a clock_fixed event this wake
 
 
 def shift_minutes(st, d):
   """The clock jumped by d minutes: move every stored minute with it, so timers
   (fast mode, heartbeat, events, watering) keep their real length."""
-  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since"):
+  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since", "hb_retry_at"):
     if isinstance(st.get(k), int):
       st[k] += d
   if st.get("recent"):
@@ -155,13 +156,29 @@ def on_trial():
 SEND_MS = {}
 
 
-def event_msg(e, r):
-  """[name, trigger, when, extras?] + the reading -> the /event payload (docs/message-formats.md)."""
+def new_event(st, name, trigger, when, extras=None):
+  """[name, trigger, when, extras] with a per-board id that survives retries,
+  so HA can drop a resent duplicate."""
+  st["seq"] = st.get("seq", 0) + 1
+  x = dict(extras or {})
+  x["id"] = st["seq"]
+  return [name, trigger, when, x]
+
+
+def event_msg(e, r, sent=None):
+  """[name, trigger, when, extras?] + the reading -> the /event payload (docs/message-formats.md).
+  sent: when this upload happens (ISO), for age_s."""
   msg = {"event": e[0], "trigger": e[1], "timestamp": e[2],
          "temperature": r.get("temperature"), "humidity": r.get("humidity"),
          "dew_point": r.get("dew_point"), "spread": r.get("spread")}
   if len(e) > 3 and e[3]:
     msg.update(e[3])
+  if sent:
+    try:
+      h = enviro.helpers
+      msg["age_s"] = max(0, h.timestamp(sent) - h.timestamp(e[2]))
+    except Exception:
+      pass
   return msg
 
 
@@ -186,8 +203,8 @@ def send(payload, events, water_events=()):
                         keepalive=60)
     client.connect()
     r = payload["readings"]
-    for e in events:
-      client.publish(topic + "/event", ujson.dumps(event_msg(e, r)))
+    for e in events:  # QoS 1: the broker confirms each, or the whole upload counts as failed
+      client.publish(topic + "/event", ujson.dumps(event_msg(e, r, payload["timestamp"])), qos=1)
     for e in water_events:
       client.publish(topic + "/water", ujson.dumps(e))
     # commands (e.g. {"refill_id": n} from HA's "bottle refilled" button) are
@@ -226,7 +243,8 @@ def send(payload, events, water_events=()):
         CLOCK_FIX[0] = fix
         enviro.logging.info(f"> clock was {fix} s off: corrected")
         client.publish(topic + "/event", ujson.dumps(event_msg(
-          ["clock_fixed", "%+d s" % fix, payload["timestamp"], {"clock_fix_s": fix}], r)))
+          ["clock_fixed", "%+d s" % fix, payload["timestamp"], {"clock_fix_s": fix, "id": CLOCK_FIX_ID[0]}],
+          r, payload["timestamp"])), qos=1)
     except Exception as e:
       enviro.logging.error(f"! clock check failed: {e}")
   except Exception as e:
@@ -281,6 +299,8 @@ try:
     import rules
     rcfg = {k: setting(k, v) for k, v in rules.DEFAULTS.items()}
     rule_events = rules.step(st.setdefault("rules", {}), minute, reading, rcfg)
+    reading["humid"] = bool(st["rules"].get("humid"))       # current states, retained, so HA
+    reading["mould_risk"] = bool(st["rules"].get("mould"))  # can catch up after a restart
     reading["pressure_trend_3h"] = rules.pressure_trend(st.setdefault("p_hist", []), minute, reading.get("pressure"))
   except Exception as e:
     enviro.logging.error(f"! rules failed: {e}")
@@ -339,12 +359,20 @@ try:
   # heartbeat: on the wake the updater goes online anyway (every ota_check_hours),
   # or after heartbeat_minutes at the latest
   heartbeat = setting("heartbeat_minutes", 390)
-  due = last is None or minute - last >= heartbeat or minute < last \
-    or (update_due(0, False) and minute - last >= 60)
+  retry_at = st.get("hb_retry_at")
+  if retry_at is not None and st.get("fails", 0) > 0:
+    # a heartbeat failed: only the back-off decides (a clock jump back can't strand it)
+    due = minute >= retry_at or minute < retry_at - 120
+  else:
+    due = last is None or minute - last >= heartbeat or minute < last \
+      or (update_due(0, False) and minute - last >= 60)
   ongoing = reading["event"] != "none" and not long_event
   # events not yet sent (a failed upload) go out with the next one
   pending = st.get("pending_events") or []
-  fresh = [[e[0], e[1], now] for e in events] + [[e[0], e[1], now, e[2]] for e in rule_events]
+  fresh = [new_event(st, e[0], e[1], now) for e in events] + \
+    [new_event(st, e[0], e[1], now, e[2]) for e in rule_events]
+  CLOCK_FIX_ID[0] = st.get("seq", 0) + 1  # reserved in case the clock gets fixed this wake
+  st["seq"] = CLOCK_FIX_ID[0]
   events = (pending + fresh)[-10:]
   st["pending_events"] = events
   last_ev = st.get("last_event_upload")
@@ -360,7 +388,7 @@ try:
 
   if happening or due or on_trial():
     if ongoing and not fresh and retry_ok:  # the 5-minute update during a shower/condensation spell
-      events = events + [["event_update", reading["event"], now, {"state": reading["event"]}]]
+      events = events + [new_event(st, "event_update", reading["event"], now, {"state": reading["event"]})]
     for e in events:
       enviro.logging.info(f"> event: {e[0]} ({e[1]})")
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
@@ -373,6 +401,7 @@ try:
       st["last_event_upload"] = minute  # also after a failure: retry in 5 min, not every minute
     st["fails"] = 0 if sent else st.get("fails", 0) + 1
     if sent:
+      st["hb_retry_at"] = None
       st["pending_events"] = []
       st["water_pending"] = []
       st["last_upload"] = minute
@@ -382,7 +411,9 @@ try:
       except Exception as e:
         enviro.logging.error(f"! proven failed: {e}")
     elif not happening:
-      st["last_upload"] = minute  # quiet: retry at the next heartbeat, not every minute
+      # a failed heartbeat: try again in 5, 10, 20, 40, then every 60 min, not after
+      # another 6.5 h (one Wi-Fi blip mustn't mean 13 h of silence)
+      st["hb_retry_at"] = minute + min(5 * 2 ** (st["fails"] - 1), 60)
     ota.set_deadline(ota.awake_limit_s)
 
   # slow pulse only while the updater is online checking/fetching a release

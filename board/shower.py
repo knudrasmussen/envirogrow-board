@@ -60,7 +60,7 @@ def step(state, minute, t, rh, cfg=None):
 
     # --- shower: a sudden rise in humidity
     if rh is not None:
-        before = [r[1] for r in recent if minute - r[0] <= c["shower_lookback_min"]]
+        before = [r[1] for r in recent if minute - r[0] <= c["shower_lookback_min"] and r[1] is not None]
         if not state["shower"]:
             if before and rh - min(before) >= c["shower_rise_rh"]:
                 state["shower"] = True

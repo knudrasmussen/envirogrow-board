@@ -84,6 +84,15 @@ def test_two_minute_interval():
     _, out = run([(21, h) for h in rh], every=2)
     assert [i for i, e, _ in out if "shower_start" in e] == [2]
 
+def test_failed_reading_in_history_is_skipped():
+    # a dead-sensor wake (None) followed by good ones must not crash
+    st = shower.new_state()
+    st, ev, _, _ = shower.step(st, 0, 20.0, 50.0)
+    st, ev, _, _ = shower.step(st, 1, None, None)
+    st, ev, _, _ = shower.step(st, 2, 20.0, 51.0)
+    st, ev, _, _ = shower.step(st, 3, 20.5, 62.0)
+    assert "shower_start" in [e[0] for e in ev], ev
+
 
 if __name__ == "__main__":
     for k, f in list(globals().items()):

@@ -14,7 +14,11 @@ they don't know: fields get added, never renamed or removed without a note here.
 ## When the board goes online (new in r16)
 - **At once** for an event (below).
 - **Every 5 min while a shower or condensation risk lasts** (`event_update`), up to 60 min per episode.
-- **Heartbeat every 6 h**, on the same wake as the update check (Wi-Fi is up then anyway).
+- **Heartbeat every 6 h**, on the same wake as the update check (Wi-Fi is up then anyway),
+  390 min at the latest. A failed heartbeat is retried after 5, 10, 20, 40 min, then hourly.
+  **Longest normal silence: 6 h 5 min** after one failed attempt; an HA expiry of 8 h covers
+  a ~2 h network outage before it alarms.
+- **Failed event uploads** are retried after 5, 10, 20 … min, up to the heartbeat interval.
 - **Every wake while a new release is on trial** (about 1 hour after an update).
 - No other uploads: the routine 30-min upload is gone. Readings are still taken every
   5 min (every 1 min when the air is changing fast) and sent as history at the next upload.
@@ -28,7 +32,7 @@ Sent on every upload. With report by exception it can be up to 6 h old: look at 
  "readings": {
    "temperature": 20.7, "humidity": 47.0, "pressure": 1001.6, "luminance": 18.6,
    "dew_point": 9.0, "spread": 11.7, "pressure_trend_3h": -0.4,
-   "event": "none", "interval": 5,
+   "event": "none", "humid": false, "mould_risk": false, "interval": 5,
    "voltage": 4.97, "wifi_rssi": -63,
    "moisture_a": null, "moisture_b": null, "moisture_c": null,
    "ota_version": 16, "ota_status": "updated to 16", "last_wake_end": "asleep",
@@ -39,6 +43,9 @@ Sent on every upload. With report by exception it can be up to 6 h old: look at 
   15 min for 4 h; it compares now with the sample closest to 3 h ago and scales to exactly 3 h.
   `null` with under 2.5 h of samples (e.g. after a restart).
 - `event`: the state right now: `none` | `shower` | `condensation`.
+- `humid`, `mould_risk` (new in r16): the humid-spell and mould-risk states right now (true between
+  the `_start` and `_end` events). Retained, so HA can catch up after its own restart.
+- `ota_version`, `ota_status`: the running release. HA can tell r16+ (events) from older releases.
 - `spread`: temperature minus dew point. Small = condensation on cold surfaces.
 - `voltage`: VSYS as the board reads it (reads about 10 % high on AAs; see `vsys_scale`).
 - `awake_ms`: how long the **previous** wake took. `boot_ms`: power-on to app start, this wake.
@@ -55,14 +62,20 @@ Sent on every upload, in batches of up to 30 rows, oldest first. The store keys 
 Measurement rows (r15, while its 24 h measurement runs) may also carry `als`, `t_enviro`,
 `enviro_ms`, `compile_*`, `ble*`, `mem_*`: diagnostics, not readings.
 
-## 3. `enviro/<n>/event`: events (not retained, sent at once)
+## 3. `enviro/<n>/event`: events (not retained, **QoS 1**, sent at once)
 Common fields on every event:
 ```json
-{"event": "shower_start", "trigger": "RH +9.2 in 6 min", "timestamp": "2026-12-17T07:12:05Z",
- "temperature": 21.4, "humidity": 78.5, "dew_point": 17.4, "spread": 4.0}
+{"event": "shower_start", "trigger": "rh_rise", "timestamp": "2026-12-17T07:12:05Z",
+ "temperature": 21.4, "humidity": 78.5, "dew_point": 17.4, "spread": 4.0,
+ "id": 1234, "age_s": 0}
 ```
-`trigger` is human-readable text: don't parse it. `timestamp` is when the board saw it, which
-can be earlier than arrival if an upload failed and was retried.
+`trigger` is human-readable text: don't parse it. `timestamp` is when the board saw it.
+`id` (new in r16): rises by one per event on this board and stays the same when an event is
+resent after a failed upload. **Drop an event whose `id` you've already seen** (ids can skip;
+they restart from 1 only if the board's state file is lost). `age_s` (new in r16): seconds between
+`timestamp` and this upload. Over a few seconds = it was held back by a failed upload.
+The broker acknowledges each event (QoS 1); if any isn't acknowledged, the whole upload counts as
+failed and every event in it is resent with the same id.
 
 | event | when | extra fields |
 |---|---|---|
