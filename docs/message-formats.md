@@ -1,0 +1,103 @@
+# Message formats (the contract with Home Assistant and the data store)
+
+Status: **r16 (report by exception)**. Marked "new in r16" where it differs from r15.
+Kept language-neutral on purpose: a future Rust firmware must send exactly this.
+
+All payloads are JSON objects, UTF-8, sent over MQTT 3.1.1. Times are UTC, ISO 8601 with a `Z`
+(`2026-12-17T09:40:05Z`), taken from the board's clock. The board checks its clock against NTP
+on every upload and corrects it if it's a minute or more out (`clock_fixed` event).
+`null` means "not measured". Units: °C, % RH, hPa, lux, V, ms. Consumers must ignore fields
+they don't know: fields get added, never renamed or removed without a note here.
+
+`<n>` below is the board's nickname (e.g. `bathroom-pothos`).
+
+## When the board goes online (new in r16)
+- **At once** for an event (below).
+- **Every 5 min while a shower or condensation risk lasts** (`event_update`), up to 60 min per episode.
+- **Heartbeat every 6 h**, on the same wake as the update check (Wi-Fi is up then anyway).
+- **Every wake while a new release is on trial** (about 1 hour after an update).
+- No other uploads: the routine 30-min upload is gone. Readings are still taken every
+  5 min (every 1 min when the air is changing fast) and sent as history at the next upload.
+
+## 1. `enviro/<n>`: latest reading (retained, QoS 1)
+Sent on every upload. With report by exception it can be up to 6 h old: look at `timestamp`.
+```json
+{"nickname": "bathroom-pothos", "uid": "e6614c311b615623", "model": "grow",
+ "timestamp": "2026-12-17T09:40:05Z",
+ "reason": "heartbeat",
+ "readings": {
+   "temperature": 20.7, "humidity": 47.0, "pressure": 1001.6, "luminance": 18.6,
+   "dew_point": 9.0, "spread": 11.7, "pressure_trend_3h": -0.4,
+   "event": "none", "interval": 5,
+   "voltage": 4.97, "wifi_rssi": -63,
+   "moisture_a": null, "moisture_b": null, "moisture_c": null,
+   "ota_version": 16, "ota_status": "updated to 16", "last_wake_end": "asleep",
+   "awake_ms": 5300, "boot_ms": 3400, "read_ms": 1500, "last_wifi_ms": 2900, "last_mqtt_ms": 2100}}
+```
+- `reason` (new in r16): `heartbeat` | `event` | `trial`.
+- `pressure_trend_3h` (new in r16): hPa change over the last 3 h from the kept readings
+  (newest minus the reading closest to 3 h before). `null` if under 2.5 h of readings are kept.
+- `event`: the state right now: `none` | `shower` | `condensation`.
+- `spread`: temperature minus dew point. Small = condensation on cold surfaces.
+- `voltage`: VSYS as the board reads it (reads about 10 % high on AAs; see `vsys_scale`).
+- `awake_ms`: how long the **previous** wake took. `boot_ms`: power-on to app start, this wake.
+
+## 2. `enviro/<n>/history`: kept readings (not retained)
+Sent on every upload, in batches of up to 30 rows, oldest first. The store keys on `timestamp`.
+```json
+{"nickname": "bathroom-pothos", "uid": "e6614c311b615623", "sent": "2026-12-17T09:40:05Z",
+ "readings": [
+   {"timestamp": "2026-12-17T09:15:05Z", "temperature": 20.6, "humidity": 46.8, "pressure": 1001.7,
+    "luminance": 18.6, "dew_point": 8.9, "spread": 11.7, "voltage": 4.97,
+    "awake_ms": 5250, "boot_ms": 3420}]}
+```
+Measurement rows (r15, while its 24 h measurement runs) may also carry `als`, `t_enviro`,
+`enviro_ms`, `compile_*`, `ble*`, `mem_*`: diagnostics, not readings.
+
+## 3. `enviro/<n>/event`: events (not retained, sent at once)
+Common fields on every event:
+```json
+{"event": "shower_start", "trigger": "RH +9.2 in 6 min", "timestamp": "2026-12-17T07:12:05Z",
+ "temperature": 21.4, "humidity": 78.5, "dew_point": 17.4, "spread": 4.0}
+```
+`trigger` is human-readable text: don't parse it. `timestamp` is when the board saw it, which
+can be earlier than arrival if an upload failed and was retried.
+
+| event | when | extra fields |
+|---|---|---|
+| `shower_start` | RH rose ≥ 8 points within 6 min | |
+| `shower_end` | RH back near its pre-shower level, or 120 min passed | |
+| `condensation_risk` | spread < 3 °C, or projected to drop under 1 °C within 10 min | |
+| `condensation_clear` | spread back ≥ 4 °C | |
+| `event_update` (new in r16) | every 5 min during a shower or condensation risk, ≤ 60 min | `state`: `shower` \| `condensation` |
+| `humid_start` (new in r16) | RH ≥ 70 % for 30 min | |
+| `humid_end` (new in r16) | RH < 65 % for 30 min after a `humid_start` | `minutes`: length of the spell |
+| `mould_risk_start` (new in r16) | RH ≥ 70 % for 3 h in a row (dips under 10 min ignored) | `minutes` |
+| `mould_risk_end` (new in r16) | RH < 65 % for 30 min after a `mould_risk_start` | `minutes` |
+| `battery_low` (new in r16) | `voltage` < 3.9 (as read), at most once a day | `voltage` |
+| `battery_critical` (new in r16) | `voltage` < 3.6: pumps stop; at most once a day | `voltage` |
+| `sensor_fault` (new in r16) | temperature/RH read fails, or both unchanged for 2 h | `sensor`, `detail` |
+| `clock_fixed` | clock corrected by ≥ 60 s | `clock_fix_s` (internet minus board) |
+| `update_installed` (new in r16) | a new release proved itself | `ota_version` |
+| `update_rolled_back` (new in r16) | a release failed its trial and was undone | `ota_version`, `detail` |
+
+Thresholds are settings (`settings.py`) and may be tuned; the event names and fields stay.
+
+## 4. `enviro/<n>/water`: watering log (not retained, sent at once)
+```json
+{"timestamp": "2026-12-17T08:30:05Z", "channel": "A", "plant": "pothos 1", "action": "dose",
+ "reason": "pulse 1 of 2", "ml": 12.5, "bottle_left_ml": 600, "temperature": 20.1,
+ "humidity": 55.0, "vsys": 4.9, "lux_today": 120, "water_auto": false}
+```
+`action`: `dose` | `would_dose` | `cycle_done` | `skip` | `fault` | `locked` | `alert` | `refill` |
+`bottle_low` | ... (see the watering design). Watering is off until the hardware pump cut-off is fitted.
+
+## 5. `enviro/<n>/cmd`: commands to the board (retained, written by HA)
+```json
+{"refill_id": 3}
+```
+Acted on only when `refill_id` is higher than the last one applied. The board reads this topic
+when it is online, so a command takes effect at its next upload (up to 6 h with report by exception).
+
+## 6. BTHome / Bluetooth
+Not used yet. If readings move to Bluetooth adverts, the format will be specified here first.
