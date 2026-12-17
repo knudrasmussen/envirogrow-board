@@ -53,6 +53,21 @@ def load_locks():
         return {}
 
 
+def shift_minutes(d):
+    """The clock was corrected by d minutes: keep cycle timers their real length."""
+    st, lost = load()
+    if lost:
+        return
+    for k in ("latest_min", "last_flush_min", "probe_min"):
+        if isinstance(st.get(k), int):
+            st[k] += d
+    for c in st["ch"].values():
+        for k in ("at", "last_dose_min"):
+            if isinstance(c.get(k), int):
+                c[k] += d
+    save(st)
+
+
 def save(st):
     _write(STATE, st)
     locks = {ch: c["lock"] for ch, c in st["ch"].items() if c.get("state") == "locked"}

@@ -33,6 +33,24 @@ def setting(name, default):
     return default
 
 
+CLOCK_FIX = [0]  # seconds the clock was corrected by during this wake
+
+
+def shift_minutes(st, d):
+  """The clock jumped by d minutes: move every stored minute with it, so timers
+  (fast mode, heartbeat, events, watering) keep their real length."""
+  for k in ("fast_until", "event_since", "last_upload", "last_event_upload", "shower_since"):
+    if isinstance(st.get(k), int):
+      st[k] += d
+  if st.get("recent"):
+    st["recent"] = [[r[0] + d] + list(r[1:]) for r in st["recent"]]
+  try:
+    import watering
+    watering.shift_minutes(d)
+  except Exception as e:
+    enviro.logging.error(f"! watering clock shift failed: {e}")
+
+
 def load_state():
   import shower
   try:
@@ -171,6 +189,19 @@ def send(payload, events, water_events=()):
     client.publish(topic, ujson.dumps(payload), retain=True, qos=1)
     ok = True
     SEND_MS["mqtt_ms"] = time.ticks_diff(time.ticks_ms(), t_mqtt)
+    # after the readings are safely sent: check the clock against an
+    # internet time server and correct it (Enviro only does this weekly)
+    try:
+      import clockfix
+      fix = clockfix.check(enviro)
+      if fix is not None:
+        CLOCK_FIX[0] = fix
+        enviro.logging.info(f"> clock was {fix} s off: corrected")
+        client.publish(topic + "/event", ujson.dumps({
+          "event": "clock_fixed", "trigger": "%+d s" % fix, "timestamp": payload["timestamp"],
+          "clock_fix_s": fix}))
+    except Exception as e:
+      enviro.logging.error(f"! clock check failed: {e}")
   except Exception as e:
     enviro.logging.error(f"! upload failed: {e}")
   finally:
@@ -308,6 +339,8 @@ try:
       enviro.stop_activity_led()
   ota.check = check
 
+  if CLOCK_FIX[0]:
+    shift_minutes(st, int(round(CLOCK_FIX[0] / 60)))
   st["awake_ms"] = time.ticks_ms()  # since power-on: this wake's length, near enough
   save_state(st)
   nap = setting("fast_minutes", 1) if fast else None

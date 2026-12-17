@@ -14,6 +14,7 @@ trial = ["ok"]
 next_sleep = [None]
 probe_ms = [50.0]       # fake probe period (20 = dry .. 80 = wet with the test calibration)
 pumped = []     # what app.py asked enviro.sleep() for
+ntp_ahead_min = [None]  # internet time minus board clock; None = no answer
 
 
 def fake_modules():
@@ -99,6 +100,27 @@ def fake_modules():
     enviro.vbus_present = False
     enviro.last_wake_end = "asleep"
     enviro.set_stage = lambda s: None
+
+    def board_dt():
+        t = clock[0]
+        return (2026, 12, 16 + t // 1440, t // 60 % 24, t % 60, 0, 2)
+    def set_dt(dt=None):
+        if dt is None:
+            return board_dt()
+        clock[0] = (dt[2] - 16) * 1440 + dt[3] * 60 + dt[4]
+    enviro.rtc = types.SimpleNamespace(datetime=set_dt, enable_timer_interrupt=lambda v: None)
+    enviro.i2c = types.SimpleNamespace(writeto_mem=lambda *a: None)
+    enviro.arm_safety_alarm = lambda: None
+    enviro.warn_led, enviro.WARN_LED_OFF = (lambda s: None), 0
+    phew = types.ModuleType("phew"); ntp = types.ModuleType("phew.ntp")
+    def fetch(**k):
+        if ntp_ahead_min[0] is None:
+            return None
+        t = clock[0] + ntp_ahead_min[0]
+        return (2026, 12, 16 + t // 1440, t // 60 % 24, t % 60, 0, 2, 350)
+    ntp.fetch = fetch
+    phew.ntp = ntp
+    m["phew"], m["phew.ntp"] = phew, ntp
     return m
 
 
@@ -243,6 +265,27 @@ def main():
     wake()
     assert "latest" in topics() and trial[0] == "ok"
 
+    # 9. clock 94 min slow (17 Dec): the next upload corrects it and says so
+    published.clear()
+    broker_up[0] = True
+    ntp_ahead_min[0] = 94
+    before = clock[0]
+    for _ in range(12):
+        wake()
+        if any(p[0].endswith("/event") for p in published):
+            break
+    ev = [p[1] for p in published if p[0].endswith("/event")]
+    assert ev and ev[-1]["event"] == "clock_fixed" and ev[-1]["trigger"] == "+5640 s", ev
+    assert ev[-1]["clock_fix_s"] == 5640
+    st = json.load(open("detect.json"))
+    base = 1797379200 // 60  # the fake helpers' minute 0
+    # stored as the corrected minute (old minute + 94), i.e. no more than one nap before now
+    assert 0 < base + clock[0] - st["last_upload"] <= 5, (st["last_upload"] - base, clock[0])
+    ntp_ahead_min[0] = 0  # now right: no more fixes
+    published.clear()
+    for _ in range(8):
+        wake()
+    assert not any(p[0].endswith("/event") and p[1]["event"] == "clock_fixed" for p in published)
     shutil.rmtree(d)
     print("app.py: all wake scenarios ok")
 
