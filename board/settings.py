@@ -14,7 +14,7 @@ fast_spread = 4.0
 fast_calm_minutes = 10
 
 # go online at least this often (minutes) with every reading kept since
-heartbeat_minutes = 30
+heartbeat_minutes = 390  # r16: report by exception; the heartbeat rides on the 6-hourly update check
 # while a shower / condensation lasts, send the latest reading this often;
 # the start and end of each go out at once
 event_upload_minutes = 5

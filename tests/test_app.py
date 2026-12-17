@@ -16,7 +16,8 @@ trial = ["ok"]
 next_sleep = [None]
 probe_ms = [50.0]       # fake probe period (20 = dry .. 80 = wet with the test calibration)
 pumped = []     # what app.py asked enviro.sleep() for
-ntp_ahead_min = [None]  # internet time minus board clock; None = no answer
+ntp_ahead_min = [None]
+last_check = [1000.0]   # updater's last check (fake time() is 1000.0): just checked = not due  # internet time minus board clock; None = no answer
 
 
 def fake_modules():
@@ -58,7 +59,7 @@ def fake_modules():
     enviro.startup = lambda: None
     enviro.is_clock_set = lambda: True
     enviro.connect_to_wifi = lambda: True
-    enviro.get_sensor_readings = lambda: {"temperature": 21.0, "humidity": humidity[0], "pressure": 1006.0,
+    enviro.get_sensor_readings = lambda: {"temperature": 21.0 + (clock[0] % 3) * 0.1, "humidity": humidity[0], "pressure": 1006.0,
                                           "luminance": 3.0, "moisture_a": None, "voltage": 4.4,
                                           "last_wake_end": "asleep", "ota_version": 12, "ota_status": "ok"}
     class Slept(Exception): pass
@@ -87,7 +88,7 @@ def fake_modules():
     ota.set_deadline = lambda s: None
     import time as _time
     ota.check_hours = 6
-    ota.load_state = lambda: {"status": trial[0], "last_check": 1000.0}  # just checked: not due
+    ota.load_state = lambda: {"status": trial[0], "last_check": last_check[0]}  # just checked: not due
     def proven(): trial[0] = "ok"
     ota.proven = proven
     ota.check = lambda *a, **k: "not due"
@@ -168,9 +169,9 @@ def main():
     assert r["event"] == "none"
     published.clear()
 
-    # 2. quiet: 5-min wakes, offline until the heartbeat (30 min)
+    # 2. quiet: 5-min wakes, offline until the heartbeat (r16: 390 min, report by exception)
     start = clock[0]
-    while clock[0] < start + 25:
+    while clock[0] < start + 385:
         wake()
         assert next_sleep[0] is None  # quiet = normal 5-min sleep
     assert published == [], topics()
@@ -178,7 +179,10 @@ def main():
         wake()
     hist = [p for p in published if p[0].endswith("/history")]
     n = sum(len(p[1]["readings"]) for p in hist)
-    assert 5 <= n <= 7, n  # ~6 readings in 30 min
+    assert 76 <= n <= 80, n  # ~78 readings in 390 min
+    assert len(hist) == 3  # batches of 30
+    assert [p for p in published if p[0] == "enviro/bathroom-pothos"][-1][1]["reason"] == "heartbeat"
+    assert not any(p[0].endswith("/event") for p in published)
     assert not os.path.exists("minutes.txt")
     r = [p for p in published if p[0] == "enviro/bathroom-pothos"][-1][1]["readings"]
     assert r["awake_ms"] == 2345 and r["interval"] == 5
@@ -209,10 +213,10 @@ def main():
     while clock[0] < t0 + 70:
         wake()
     broker_up[0] = True
-    while clock[0] < t0 + 140:
+    while clock[0] < t0 + 400:
         wake()
     n = sum(len(p[1]["readings"]) for p in published if p[0].endswith("/history"))
-    assert n >= 14, n
+    assert n >= 76, n  # nothing lost while the broker was down
     published.clear()
 
     # 6. damp room for hours: fast mode and event uploads stop after an hour
@@ -283,7 +287,7 @@ def main():
     broker_up[0] = True
     ntp_ahead_min[0] = 94
     before = clock[0]
-    for _ in range(12):
+    for _ in range(100):
         wake()
         if any(p[0].endswith("/event") for p in published):
             break
@@ -299,6 +303,44 @@ def main():
     for _ in range(8):
         wake()
     assert not any(p[0].endswith("/event") and p[1]["event"] == "clock_fixed" for p in published)
+    # 10. r16 report by exception: a damp spell -> humid/mould events with their fields;
+    #     a shower -> event_update every 5 min; the heartbeat rides on the update check
+    published.clear()
+    ntp_ahead_min[0] = None
+    humidity[0] = 74  # damp but no condensation (spread ~5)
+    t0 = clock[0]
+    while clock[0] < t0 + 200:
+        wake()
+    ev = [p[1] for p in published if p[0].endswith("/event")]
+    names = [e["event"] for e in ev]
+    assert "humid_start" in names and "mould_risk_start" in names, names
+    assert [e for e in ev if e["event"] == "mould_risk_start"][0]["minutes"] >= 180
+    humidity[0] = 55
+    for _ in range(12):
+        wake()
+    names = [p[1]["event"] for p in published if p[0].endswith("/event")]
+    assert "humid_end" in names and "mould_risk_end" in names, names
+    published.clear()
+    for h in (60, 75, 90, 92, 92, 92, 92, 92, 92, 92, 92, 92, 92):
+        humidity[0] = h
+        wake()
+    names = [p[1]["event"] for p in published if p[0].endswith("/event")]
+    assert "shower_start" in names and "event_update" in names, names
+    humidity[0] = 55
+    for _ in range(40):
+        wake()
+    published.clear()
+    last_check[0] = 1000.0 - 7 * 3600  # an update check is due now
+    wake()
+    latest = [p[1] for p in published if p[0] == "enviro/bathroom-pothos"]
+    assert latest and latest[-1]["reason"] == "heartbeat", published
+    assert "pressure_trend_3h" in latest[-1]["readings"]
+    last_check[0] = 1000.0
+    published.clear()
+    for _ in range(10):
+        wake()
+    assert published == [], "quiet again after the heartbeat"
+
     shutil.rmtree(d)
     print("app.py: all wake scenarios ok")
 

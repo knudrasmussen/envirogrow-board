@@ -44,6 +44,13 @@ def shift_minutes(st, d):
       st[k] += d
   if st.get("recent"):
     st["recent"] = [[r[0] + d] + list(r[1:]) for r in st["recent"]]
+  if st.get("p_hist"):
+    st["p_hist"] = [[h[0] + d, h[1]] for h in st["p_hist"]]
+  try:
+    import rules
+    rules.shift(st.setdefault("rules", {}), d)
+  except Exception as e:
+    enviro.logging.error(f"! rules clock shift failed: {e}")
   try:
     import watering
     watering.shift_minutes(d)
@@ -51,14 +58,15 @@ def shift_minutes(st, d):
     enviro.logging.error(f"! watering clock shift failed: {e}")
 
 
-def update_due():
-  """Will the updater go online at the end of this wake? (then no Bluetooth first)"""
+def update_due(if_unknown=True):
+  """Will the updater go online at the end of this wake? The heartbeat rides on
+  that wake (Wi-Fi is up anyway); the Bluetooth probe keeps out of its way."""
   try:
     import ota
     last = ota.load_state().get("last_check", 0)
     return not (0 <= time.time() - last < ota.check_hours * 3600 - 600)
   except Exception:
-    return True
+    return if_unknown
 
 
 def load_state():
@@ -165,11 +173,13 @@ def send(payload, events, water_events=()):
                         keepalive=60)
     client.connect()
     r = payload["readings"]
-    for name, trigger, when in events:
-      client.publish(topic + "/event", ujson.dumps({
-        "event": name, "trigger": trigger, "timestamp": when,
-        "temperature": r.get("temperature"), "humidity": r.get("humidity"),
-        "dew_point": r.get("dew_point"), "spread": r.get("spread")}))
+    for e in events:
+      msg = {"event": e[0], "trigger": e[1], "timestamp": e[2],
+             "temperature": r.get("temperature"), "humidity": r.get("humidity"),
+             "dew_point": r.get("dew_point"), "spread": r.get("spread")}
+      if len(e) > 3 and e[3]:
+        msg.update(e[3])
+      client.publish(topic + "/event", ujson.dumps(msg))
     for e in water_events:
       client.publish(topic + "/water", ujson.dumps(e))
     # commands (e.g. {"refill_id": n} from HA's "bottle refilled" button) are
@@ -259,6 +269,14 @@ try:
   reading["dew_point"] = None if dp is None else round(dp, 2)
   reading["spread"] = None if spread is None else round(spread, 2)
   reading["event"] = shower.event_name(st)
+  rule_events = []
+  try:
+    import rules
+    rcfg = {k: setting(k, v) for k, v in rules.DEFAULTS.items()}
+    rule_events = rules.step(st.setdefault("rules", {}), minute, reading, rcfg)
+    reading["pressure_trend_3h"] = rules.pressure_trend(st.setdefault("p_hist", []), minute, reading.get("pressure"))
+  except Exception as e:
+    enviro.logging.error(f"! rules failed: {e}")
 
   # watering (water.py decides; may run one pump pulse now)
   water_events, water_wake = [], None
@@ -311,12 +329,15 @@ try:
   try_keep(row)
 
   last = st.get("last_upload")
-  heartbeat = setting("heartbeat_minutes", 30)
-  due = last is None or minute - last >= heartbeat or minute < last
+  # heartbeat: on the wake the updater goes online anyway (every ota_check_hours),
+  # or after heartbeat_minutes at the latest
+  heartbeat = setting("heartbeat_minutes", 390)
+  due = last is None or minute - last >= heartbeat or minute < last \
+    or (update_due(False) and minute - last >= 60)
   ongoing = reading["event"] != "none" and not long_event
   # events not yet sent (a failed upload) go out with the next one
   pending = st.get("pending_events") or []
-  fresh = [[e[0], e[1], now] for e in events]
+  fresh = [[e[0], e[1], now] for e in events] + [[e[0], e[1], now, e[2]] for e in rule_events]
   events = (pending + fresh)[-10:]
   st["pending_events"] = events
   last_ev = st.get("last_event_upload")
@@ -328,10 +349,13 @@ try:
     or (bool(water_pending) and retry_ok)
 
   if happening or due or on_trial():
+    if ongoing and not fresh:  # the 5-minute update during a shower/condensation spell
+      events = events + [["event_update", reading["event"], now, {"state": reading["event"]}]]
     for e in events:
       enviro.logging.info(f"> event: {e[0]} ({e[1]})")
     payload = {"nickname": config.nickname, "timestamp": now, "readings": reading,
-               "model": enviro.model, "uid": helpers.uid()}
+               "model": enviro.model, "uid": helpers.uid(),
+               "reason": "event" if happening else ("heartbeat" if due else "trial")}
     ota.set_deadline(120)
     sent = send(payload, events, st["water_pending"])
     st.update(SEND_MS)
