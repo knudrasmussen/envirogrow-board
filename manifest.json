@@ -1,8 +1,8 @@
 {
  "files": {
   "app.py": [
-   14128,
-   "fd66894efd36b8f5a2b17f200450d59f81f8e34a6e497049af93bd17f2caaf07"
+   19596,
+   "91801918d7b63c7757ac9a2f3237dbba646fd0c240dc482ea7bcf58e87af1804"
   ],
   "clockfix.py": [
    2362,
@@ -17,8 +17,8 @@
    "4e3c87547b6ec0112811ce72143111787f2c4667c48e0741a780ed811308028e"
   ],
   "enviro/boards/grow.py": [
-   2928,
-   "2348785db48dae69429e522efb5d450aba4b5317b4e830e71b175085f434c577"
+   3179,
+   "a8f4e365ae563ecbb6bcbfed67a3bff6300cb663f039223322a8f67c4811679d"
   ],
   "enviro/boards/indoor.py": [
    2496,
@@ -196,13 +196,17 @@
    3396,
    "8645bbb5951c7c4c35f69dcf632b5485a3328b16981eb6a225451051203676d4"
   ],
+  "rules.py": [
+   5725,
+   "5aef689e0b9b76098acd0fe6b9f7b7447879002486a839e963dddbef6d04ac38"
+  ],
   "settings.py": [
-   3721,
-   "677d35b1f7efbfa32ff5918e3302b70fbf6f1214cacca28c65c840702c716933"
+   4057,
+   "f008d0305046b82d138e9bd315ced4744b5b00981da947fa5b7b2aa2652e0b56"
   ],
   "shower.py": [
-   4300,
-   "00074ddc0a979d5ef7ad41ca77140862c6a19b3aa5571780884cf3baf3337119"
+   4321,
+   "1f5847890868cd37ac126ae5ea51db90baaa26c8950863dad492265d18cd05c0"
   ],
   "water.py": [
    17142,
@@ -213,8 +217,8 @@
    "7af90b4d27ece51fb0bd9a6107b9d5f2a41b26aae571330cb0dffdc0f527a132"
   ]
  },
- "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r15/board/",
- "sig": "acc2f560c7ce519a7147f607b9f26e868b94850e63952eb78c7223560b2d2065",
- "tag": "r15",
- "version": 15
+ "files_url": "https://raw.githubusercontent.com/knudrasmussen/envirogrow-board/r16/board/",
+ "sig": "84064252ab0bb94f7797afe0afcecfbc5aad7c2cc60430708e98e17ce0daf3b2",
+ "tag": "r16",
+ "version": 16
 }
