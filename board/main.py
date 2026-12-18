@@ -1,5 +1,5 @@
 # main.py - Enviro with safe over-the-air updates.
-# Updater: ota.py from https://github.com/knudrasmussen/micropython-safe-ota
+# Updater: ota.py from the safe-ota library (a separate private repository)
 #
 # PROTECTED: this file, ota.py and config.py change only by USB
 # (bin/install-usb). Enviro's own program lives in app.py, which releases

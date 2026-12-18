@@ -1,8 +1,8 @@
 # envirogrow-board
 
 Code for a Pimoroni Enviro Grow (Pico W), based on
-[Pimoroni Enviro](https://github.com/pimoroni/enviro) v0.2.0, with over-the-air updates from
-[micropython-safe-ota](https://github.com/knudrasmussen/micropython-safe-ota).
+[Pimoroni Enviro](https://github.com/pimoroni/enviro) v0.2.0, with over-the-air updates
+handled by a separate private library (safe-ota).
 
 - `board/` mirrors the board's filesystem. `app.py` is Enviro's own `main.py`.
 - `board/main.py` starts Enviro inside the updater's safety net: trial runs, rollback,
